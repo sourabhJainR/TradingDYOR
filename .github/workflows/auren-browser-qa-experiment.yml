@@ -1,0 +1,76 @@
+name: AUREN Control Center Acceptance Experiment
+
+on:
+  pull_request:
+    paths:
+      - "experiments/auren_control_center/**"
+      - ".github/workflows/auren-browser-qa-experiment.yml"
+  push:
+    branches: [main]
+    paths:
+      - "experiments/auren_control_center/**"
+      - ".github/workflows/auren-browser-qa-experiment.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: sourabhJainR/AUREN
+          ref: 7bd7899837f2a77b66ac639ce9ff7759ab06ba47
+          path: experiments/auren_control_center/target
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - name: Run isolated experiment
+        env:
+          CI: "true"
+        run: npx playwright test --config experiments/auren_control_center/playwright.config.js
+      - name: Record tested repository SHAs
+        if: always()
+        env:
+          AUREN_PIN: 7bd7899837f2a77b66ac639ce9ff7759ab06ba47
+          TRADINGDYOR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, subprocess
+          trading_checkout=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          target_checkout=subprocess.check_output(['git','-C','experiments/auren_control_center/target','rev-parse','HEAD'],text=True).strip()
+          report=pathlib.Path('experiments/auren_control_center/report.json')
+          manifest={
+            'tradingdyor_tested_sha': trading_checkout,
+            'tradingdyor_pr_head_sha': os.environ.get('TRADINGDYOR_HEAD_SHA'),
+            'auren_expected_sha': os.environ.get('AUREN_PIN'),
+            'auren_tested_sha': target_checkout,
+            'workflow_run_id': os.environ.get('RUN_ID'),
+            'workflow_attempt': os.environ.get('RUN_ATTEMPT'),
+            'report_present': report.exists(),
+            'report': json.loads(report.read_text()) if report.exists() else None,
+            'state': 'completed-report' if report.exists() else 'report-missing'
+          }
+          pathlib.Path('experiments/auren_control_center/evidence.json').write_text(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auren-control-center-experiment-${{ github.sha }}
+          path: |
+            experiments/auren_control_center/report.json
+            experiments/auren_control_center/evidence.json
+            experiments/auren_control_center/artifacts/
+          if-no-files-found: warn
+          retention-days: 7
