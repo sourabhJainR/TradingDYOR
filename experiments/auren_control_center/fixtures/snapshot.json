@@ -1,0 +1,41 @@
+{
+  "project": "Synthetic cross-repository acceptance",
+  "sessions": [
+    {
+      "session_id": "BED-001",
+      "name": "Acceptance fixture session",
+      "status": "running",
+      "stage": "Synthetic validation",
+      "progress": 30,
+      "intent": "Read-only synthetic scenario",
+      "owner": "Fixture",
+      "model": "Not routed",
+      "tests": "Not run"
+    },
+    {
+      "session_id": "BED-002",
+      "name": "<img src=x onerror=alert(1)>",
+      "status": "waiting",
+      "stage": "Synthetic wait",
+      "progress": 15,
+      "intent": "<img src=x onerror=alert(1)>",
+      "owner": "Fixture",
+      "model": "Not routed",
+      "tests": "Not run"
+    }
+  ],
+  "learning_status": "available",
+  "learnings": [
+    {
+      "title": "Synthetic learning only",
+      "source": "Acceptance fixture",
+      "confidence": "unreported",
+      "status": "not promoted",
+      "detail": "No real data or runtime authority is present."
+    }
+  ],
+  "models": {
+    "available": false,
+    "reason": "Synthetic fixture"
+  }
+}
