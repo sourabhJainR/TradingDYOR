@@ -70,7 +70,13 @@ test("navigation, mobile layout and named controls remain usable", async ({ page
   await expect(page.locator("#view-sessions")).toBeVisible();
   await page.locator("#allSessions button[data-session]").first().focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator("#detail-BED-001")).toBeVisible();
+  await expect(page.locator("#allSessions .session").first().locator(".sessiondetail")).toBeVisible();
+  const duplicateIds = await page.locator("[id]").evaluateAll(elements => {
+    const counts = new Map();
+    elements.forEach(element => counts.set(element.id, (counts.get(element.id) || 0) + 1));
+    return [...counts.entries()].filter(([id, count]) => id && count > 1).map(([id]) => id);
+  });
+  expect(duplicateIds).toEqual([]);
   const unnamed = await page.locator("button").evaluateAll(buttons =>
     buttons.filter(button => !button.textContent.trim() && !button.getAttribute("aria-label")).length
   );
