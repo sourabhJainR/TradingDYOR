@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: sourabhJainR/AUREN
-          ref: ca525cf29ec9d235c3bd49f62f7d7eeed5432bf2
+          ref: 178e3d2dafb6fc8303a5c439b759b9c749cda8d4
           path: experiments/auren_control_center/target
       - uses: actions/setup-python@v5
         with:
