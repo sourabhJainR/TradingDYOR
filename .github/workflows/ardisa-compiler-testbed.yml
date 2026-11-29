@@ -26,10 +26,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: sourabhJainR/Ardisa
-          ref: 310a7dcb3d0968b4b7a5cb5764b038e075bfbf73
+          ref: a771416f19b12682735d98739cd3753c08804966
           path: .ardisa-under-test
       - name: Verify exact Ardisa revision
-        run: test "$(git -C .ardisa-under-test rev-parse HEAD)" = "310a7dcb3d0968b4b7a5cb5764b038e075bfbf73"
+        run: test "$(git -C .ardisa-under-test rev-parse HEAD)" = "a771416f19b12682735d98739cd3753c08804966"
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Set up Python
@@ -45,5 +45,5 @@ jobs:
       - name: Run cross-repository compiler/runtime contracts
         env:
           ARDISA_ROOT: ${{ github.workspace }}/.ardisa-under-test
-          ARDISA_REVISION: 310a7dcb3d0968b4b7a5cb5764b038e075bfbf73
+          ARDISA_REVISION: a771416f19b12682735d98739cd3753c08804966
         run: python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v
