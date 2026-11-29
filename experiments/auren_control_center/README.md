@@ -9,7 +9,7 @@ credentials, accesses live data, or makes trading decisions.
 ## Pin
 
 - Repository: `sourabhJainR/AUREN`
-- Tested candidate SHA: `ca525cf29ec9d235c3bd49f62f7d7eeed5432bf2`
+- Tested candidate SHA: `178e3d2dafb6fc8303a5c439b759b9c749cda8d4`
 - Scope: read-only control-center rendering, snapshot escaping, navigation,
   mobile layout and synthetic API outage behavior.
 
