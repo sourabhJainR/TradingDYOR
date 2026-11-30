@@ -18,7 +18,7 @@ permissions:
 jobs:
   ardisa-compiler-runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out TradingDYOR test fixtures
         uses: actions/checkout@v4
@@ -30,8 +30,10 @@ jobs:
           path: .ardisa-under-test
       - name: Verify exact Ardisa revision
         run: test "$(git -C .ardisa-under-test rev-parse HEAD)" = "a771416f19b12682735d98739cd3753c08804966"
-      - name: Set up Rust
+      - name: Set up Rust and WebAssembly target
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -42,8 +44,51 @@ jobs:
       - name: Run Ardisa workspace tests
         working-directory: .ardisa-under-test
         run: cargo test --workspace --all-targets
+      - name: Install pinned wasm-pack
+        run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Run real browser WebAssembly parity
+        working-directory: .ardisa-under-test
+        run: wasm-pack test --headless --chrome crates/ardisa-wasm
       - name: Run cross-repository compiler/runtime contracts
         env:
           ARDISA_ROOT: ${{ github.workspace }}/.ardisa-under-test
           ARDISA_REVISION: a771416f19b12682735d98739cd3753c08804966
         run: python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v
+      - name: Record immutable test manifest
+        if: always()
+        env:
+          ARDISA_PIN: a771416f19b12682735d98739cd3753c08804966
+          TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, subprocess
+          trading_sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          ardisa_sha=subprocess.check_output(['git','-C','.ardisa-under-test','rev-parse','HEAD'],text=True).strip()
+          manifest={
+            'contract':'ardisa-cross-repository-acceptance-v2',
+            'tradingdyor_tested_sha':trading_sha,
+            'tradingdyor_pr_head_sha':os.environ.get('TRADINGDYOR_PR_HEAD_SHA'),
+            'ardisa_expected_sha':os.environ.get('ARDISA_PIN'),
+            'ardisa_tested_sha':ardisa_sha,
+            'workflow_run_id':os.environ.get('RUN_ID'),
+            'workflow_attempt':os.environ.get('RUN_ATTEMPT'),
+            'commands':[
+              'cargo check --workspace --all-targets',
+              'cargo test --workspace --all-targets',
+              'wasm-pack test --headless --chrome crates/ardisa-wasm',
+              "python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v'
+            ],
+            'production_tradingdyor_logic_changed':False,
+            'self_hosting_claim':'not_asserted'
+          }
+          pathlib.Path('experiments/ardisa_compiler/evidence.json').write_text(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ardisa-acceptance-evidence-${{ github.sha }}
+          path: experiments/ardisa_compiler/evidence.json
+          if-no-files-found: error
+          retention-days: 7
