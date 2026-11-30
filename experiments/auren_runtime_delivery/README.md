@@ -14,31 +14,31 @@ This experiment runs the real AUREN response-delivery primitives and host adapte
 
 The test workload represents a multi-ticker research batch with filings, news, event classifications, sentiment samples, financial metrics, and source provenance. Values are deterministic fixtures, not market facts or recommendations.
 
-## Pinned AUREN source
+## Pinned AUREN sources
 
-Regular TradingDYOR CI and the dedicated test-bed check out AUREN at the
-immutable merged-main revision `f021e794ae700a4b8294f257eeed97e3bb50887c`. Each checkout verifies the observed
-SHA with `git rev-parse HEAD`. The optimizer/rubric and runtime-delivery
-contracts use separate checkout directories at the same pin.
+Regular TradingDYOR CI continues to pin the immutable merged-main revision `f021e794ae700a4b8294f257eeed97e3bb50887c` for the delivery and dashboard contracts.
 
-The regular CI job runs the optimizer/rubric trust-boundary tests, the core
-cross-domain delivery contract, and the dashboard chunked-delivery regression.
-The dedicated AUREN test-bed runs supervisor/crew, approval, recovery,
-repository execution preflight, live MCP schema preflight, and CLI/sink
-acceptance. This adds coverage for the merged plan-bound MCP schema contract
-without repeating the core delivery and dashboard chunk tests.
+The dedicated runtime delivery acceptance workflow now pins AUREN PR #1463 at `f17030180ac04ac700f29901f38f64dc766d878f`. It verifies that exact SHA and adds the candidate's network-recovery and persistent-supervisor tests:
 
-PR #37 was closed without merging; its obsolete overlapping pin is no longer
-part of the acceptance plan. The AUREN validation-gate experiment remains
-isolated and unchanged.
+- Network-waiting tasks resume with the same durable task identity.
+- Mid-operation checkpoints survive controller reconstruction.
+- Ambiguous remote outcomes remain blocked for reconciliation rather than replaying.
+- Connectivity monitoring records state and avoids probes when there is no waiting work.
+- The persistent supervisor automatically requeues network-waiting tasks without an external trigger.
 
-The tested AUREN pin is immutable and recorded in the workflows. The tests
-import the actual `portable.dashboard_server`,
-`portable.response_delivery_artifacts`, `portable.response_delivery`,
-`portable.progress_journal`, and CLI delivery entry point from that checkout.
-The acceptance suite emits JSON evidence containing the observed AUREN SHA and
-TradingDYOR test-bed SHA.
+The dedicated workflow also runs the existing supervisor/crew, approval, preflight, MCP schema and sink-delivery suites. It emits a seven-day evidence artifact with both repository SHAs and the exact commands. The regular CI pin and the dedicated recovery candidate pin remain separate; neither is a TradingDYOR runtime dependency.
+
+PR #37 was closed without merging; its obsolete overlapping pin is no longer part of the acceptance plan. The AUREN validation-gate experiment remains isolated and unchanged.
+
 ## Run
+
+From the AUREN candidate checkout, the recovery contracts are:
+
+```bash
+python -m pytest -q tests/test_network_resilience.py tests/test_persistent_supervisor_daemon.py
+```
+
+The response-delivery acceptance commands remain reproducible from TradingDYOR:
 
 ```bash
 AUREN_ROOT=/path/to/AUREN \
