@@ -78,7 +78,7 @@ jobs:
               'cargo check --workspace --all-targets',
               'cargo test --workspace --all-targets',
               'wasm-pack test --headless --chrome crates/ardisa-wasm',
-              "python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v'
+              "python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v"
             ],
             'production_tradingdyor_logic_changed':False,
             'self_hosting_claim':'not_asserted'
