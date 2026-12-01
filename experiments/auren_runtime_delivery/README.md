@@ -32,7 +32,7 @@ The dedicated workflow also runs the existing supervisor/crew, approval, preflig
 The same workflow checks out AUREN PR #1473 separately at immutable SHA `164b9d8231886abdbaea00e4ce0538f222e4661e` and runs:
 
 ```bash
-python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository
+python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository tests.test_impact_policy
 ```
 
 This verifies that the copy-based `SandboxedRepository` command adapter rejects canonical-plan execution before copying a worktree, applying a proposed patch, or launching a child process. The adapter is not an OS sandbox; this is a fail-closed denial test, not evidence of filesystem or network isolation. The manifest records the separate immutable AUREN pin and observed SHA.
