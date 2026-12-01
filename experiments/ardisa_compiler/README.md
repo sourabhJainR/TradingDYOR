@@ -21,7 +21,7 @@ From the TradingDYOR repository root, with a separate Ardisa checkout:
 
 ```bash
 ARDISA_ROOT=/path/to/Ardisa \
-ARDISA_REVISION=18e4a441027125b16e2cd9d286d365b5946b350d \
+ARDISA_REVISION=4f55a31be1fb3aaf231ed55a60f4f8ed44c87bbd \
 python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v
 ```
 
@@ -33,7 +33,7 @@ cargo install wasm-pack --version 0.13.1 --locked
 wasm-pack test --headless --chrome crates/ardisa-wasm
 ```
 
-The dedicated GitHub Actions workflow checks out Ardisa at the immutable candidate revision `18e4a441027125b16e2cd9d286d365b5946b350d` from Ardisa PR #417, verifies the checkout SHA, runs the full workspace checks/tests, runs the browser WebAssembly parity test, and then runs the isolated cross-repository contracts. It uploads a seven-day evidence artifact with both repository SHAs and the commands executed. The candidate revision is a test target, not a runtime dependency. Refresh the pin after the candidate changes or merges before accepting a subsequent test-bed change.
+The dedicated GitHub Actions workflow checks out Ardisa at the immutable candidate revision `4f55a31be1fb3aaf231ed55a60f4f8ed44c87bbd` from Ardisa PR #417, verifies the checkout SHA, runs the full workspace checks/tests, runs the browser WebAssembly parity test, and then runs the isolated cross-repository contracts. It uploads a seven-day evidence artifact with both repository SHAs and the commands executed. The candidate revision is a test target, not a runtime dependency. Refresh the pin after the candidate changes or merges before accepting a subsequent test-bed change.
 
 ## Boundaries
 
