@@ -29,6 +29,14 @@ The dedicated runtime delivery acceptance workflow now pins AUREN PR #1474 at `4
 
 The dedicated workflow also runs the existing supervisor/crew, approval, preflight, MCP schema and sink-delivery suites. It emits a seven-day evidence artifact with both repository SHAs and the exact commands. The regular CI pin and the dedicated recovery candidate pin remain separate; neither is a TradingDYOR runtime dependency.
 
+The same workflow checks out AUREN PR #1473 separately at immutable SHA `a8cca34522afbb6ad053a67f96c65c3c3a47494b` and runs:
+
+```bash
+python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository
+```
+
+This verifies that the copy-based `SandboxedRepository` command adapter rejects canonical-plan execution before copying a worktree, applying a proposed patch, or launching a child process. The adapter is not an OS sandbox; this is a fail-closed denial test, not evidence of filesystem or network isolation. The manifest records the separate immutable AUREN pin and observed SHA.
+
 PR #37 was closed without merging; its obsolete overlapping pin is no longer part of the acceptance plan. The AUREN validation-gate experiment remains isolated and unchanged.
 
 ## Run
