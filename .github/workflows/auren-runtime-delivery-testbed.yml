@@ -73,7 +73,7 @@ jobs:
       - name: Run canonical-plan and sandbox command-boundary acceptance
         run: |
           cd .auren-write-boundary-under-test
-          python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository
+          python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository tests.test_impact_policy
       - name: Run AUREN CLI and sink delivery contracts
         run: |
           cd .auren-under-test
