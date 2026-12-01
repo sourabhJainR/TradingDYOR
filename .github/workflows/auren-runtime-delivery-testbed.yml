@@ -34,10 +34,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: sourabhJainR/AUREN
-          ref: 034c00418d177e6baa8d5798826e394c3fe636b9
+          ref: 164b9d8231886abdbaea00e4ce0538f222e4661e
           path: .auren-write-boundary-under-test
       - name: Verify exact AUREN execution-boundary revision
-        run: test "$(git -C .auren-write-boundary-under-test rev-parse HEAD)" = "034c00418d177e6baa8d5798826e394c3fe636b9"
+        run: test "$(git -C .auren-write-boundary-under-test rev-parse HEAD)" = "164b9d8231886abdbaea00e4ce0538f222e4661e"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -82,7 +82,7 @@ jobs:
         if: always()
         env:
           AUREN_PIN: 46dd287fd4ca40abc719ba4e819f58e3c9fdef07
-          AUREN_WRITE_BOUNDARY_PIN: 034c00418d177e6baa8d5798826e394c3fe636b9
+          AUREN_WRITE_BOUNDARY_PIN: 164b9d8231886abdbaea00e4ce0538f222e4661e
           TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
