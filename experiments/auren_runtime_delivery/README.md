@@ -29,7 +29,7 @@ The dedicated runtime delivery acceptance workflow now pins AUREN PR #1474 at `4
 
 The dedicated workflow also runs the existing supervisor/crew, approval, preflight, MCP schema and sink-delivery suites. It emits a seven-day evidence artifact with both repository SHAs and the exact commands. The regular CI pin and the dedicated recovery candidate pin remain separate; neither is a TradingDYOR runtime dependency.
 
-The same workflow checks out AUREN PR #1473 separately at immutable SHA `034c00418d177e6baa8d5798826e394c3fe636b9` and runs:
+The same workflow checks out AUREN PR #1473 separately at immutable SHA `164b9d8231886abdbaea00e4ce0538f222e4661e` and runs:
 
 ```bash
 python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository
