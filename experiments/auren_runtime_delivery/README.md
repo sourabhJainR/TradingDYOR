@@ -29,13 +29,13 @@ The dedicated runtime delivery acceptance workflow now pins AUREN PR #1474 at `4
 
 The dedicated workflow also runs the existing supervisor/crew, approval, preflight, MCP schema and sink-delivery suites. It emits a seven-day evidence artifact with both repository SHAs and the exact commands. The regular CI pin and the dedicated recovery candidate pin remain separate; neither is a TradingDYOR runtime dependency.
 
-The same workflow checks out AUREN PR #1473 separately at immutable SHA `164b9d8231886abdbaea00e4ce0538f222e4661e` and runs:
+The same workflow checks out AUREN PR #1473 separately at immutable SHA `97ea77299e3abd7ff4f2151df4e7963e4502f420` and runs:
 
 ```bash
-python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository tests.test_impact_policy
+python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository tests.test_impact_policy tests.test_graph_workspace_adoption
 ```
 
-This verifies that the copy-based `SandboxedRepository` command adapter rejects canonical-plan execution before copying a worktree, applying a proposed patch, or launching a child process. The adapter is not an OS sandbox; this is a fail-closed denial test, not evidence of filesystem or network isolation. The manifest records the separate immutable AUREN pin and observed SHA.
+This verifies that the copy-based `SandboxedRepository` command adapter rejects canonical-plan execution before copying a worktree, applying a proposed patch, or launching a child process. The adapter is not an OS sandbox; this is a fail-closed denial test, not evidence of filesystem or network isolation. The manifest records the separate immutable AUREN pin and observed SHA. The same acceptance command verifies that the graph-workspace Git adapter blocks canonical-plan worktree creation before launching Git or creating its workspace root.
 
 PR #37 was closed without merging; its obsolete overlapping pin is no longer part of the acceptance plan. The AUREN validation-gate experiment remains isolated and unchanged.
 
