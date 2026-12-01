@@ -34,10 +34,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: sourabhJainR/AUREN
-          ref: 164b9d8231886abdbaea00e4ce0538f222e4661e
+          ref: 97ea77299e3abd7ff4f2151df4e7963e4502f420
           path: .auren-write-boundary-under-test
       - name: Verify exact AUREN execution-boundary revision
-        run: test "$(git -C .auren-write-boundary-under-test rev-parse HEAD)" = "164b9d8231886abdbaea00e4ce0538f222e4661e"
+        run: test "$(git -C .auren-write-boundary-under-test rev-parse HEAD)" = "97ea77299e3abd7ff4f2151df4e7963e4502f420"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -73,7 +73,7 @@ jobs:
       - name: Run canonical-plan and sandbox command-boundary acceptance
         run: |
           cd .auren-write-boundary-under-test
-          python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository tests.test_impact_policy
+          python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository tests.test_impact_policy tests.test_graph_workspace_adoption
       - name: Run AUREN CLI and sink delivery contracts
         run: |
           cd .auren-under-test
@@ -82,7 +82,7 @@ jobs:
         if: always()
         env:
           AUREN_PIN: 46dd287fd4ca40abc719ba4e819f58e3c9fdef07
-          AUREN_WRITE_BOUNDARY_PIN: 164b9d8231886abdbaea00e4ce0538f222e4661e
+          AUREN_WRITE_BOUNDARY_PIN: 97ea77299e3abd7ff4f2151df4e7963e4502f420
           TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
