@@ -18,13 +18,14 @@ The test workload represents a multi-ticker research batch with filings, news, e
 
 Regular TradingDYOR CI continues to pin the immutable merged-main revision `f021e794ae700a4b8294f257eeed97e3bb50887c` for the delivery and dashboard contracts.
 
-The dedicated runtime delivery acceptance workflow now pins AUREN PR #1463 at `f17030180ac04ac700f29901f38f64dc766d878f`. It verifies that exact SHA and adds the candidate's network-recovery and persistent-supervisor tests:
+The dedicated runtime delivery acceptance workflow now pins AUREN PR #1474 at `46dd287fd4ca40abc719ba4e819f58e3c9fdef07` (based on main after #1463 merged). It verifies that exact SHA and adds the candidate's network-recovery and persistent-supervisor tests:
 
 - Network-waiting tasks resume with the same durable task identity.
 - Mid-operation checkpoints survive controller reconstruction.
 - Ambiguous remote outcomes remain blocked for reconciliation rather than replaying.
 - Connectivity monitoring records state and avoids probes when there is no waiting work.
 - The persistent supervisor automatically requeues network-waiting tasks without an external trigger.
+- Secure application goals select the security/privacy crew; this candidate also fixes the `secure` versus `security` routing gap caught by the acceptance run.
 
 The dedicated workflow also runs the existing supervisor/crew, approval, preflight, MCP schema and sink-delivery suites. It emits a seven-day evidence artifact with both repository SHAs and the exact commands. The regular CI pin and the dedicated recovery candidate pin remain separate; neither is a TradingDYOR runtime dependency.
 
