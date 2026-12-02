@@ -45,7 +45,7 @@ Fixtures are synthetic and deterministic. No live market data, provider API, bro
 The workflow also runs the same compiled-source versus native HTTP host parity test on Ubuntu, Windows and macOS:
 
 ```bash
-cargo test -p aifocus-core --test application_host_parity
+cargo test -p ardisa-core --test application_host_parity
 ```
 
 Each runner verifies the immutable Ardisa candidate SHA and uploads a seven-day manifest containing the platform, TradingDYOR checkout/PR SHA, Ardisa expected/observed SHA and exact command. Fixtures remain synthetic.
