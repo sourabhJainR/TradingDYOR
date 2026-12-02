@@ -121,8 +121,8 @@ jobs:
             'commands':[
               'python -m unittest -v tests.test_trusted_plan_dispatch tests.test_durable_approval tests.test_execution_controller_cancellation tests.test_graph_agent_team_crew_dispatch tests.test_graph_agent_crews tests.test_graph_worker_lifecycle tests.test_state_migration tests.test_agent_org_contract tests.test_container_sandboxed_arena_integration',
               'python -m unittest -v tests.test_repository_execution_preflight',
-              'python -m unittest -v tests.test_mcp_tool_schema_preflight (merged-main recovery candidate)',
-              'python -m unittest -v tests.test_mcp_tool_schema_preflight (MCP inventory pagination candidate)',
+              'cd .auren-under-test && python -m unittest -v tests.test_mcp_tool_schema_preflight',
+              'cd .auren-mcp-inventory-under-test && python -m unittest -v tests.test_mcp_tool_schema_preflight',
               'python -m pytest -q tests/test_network_resilience.py tests/test_persistent_supervisor_daemon.py',
               'python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository',
               'python -m pytest -q tests/test_response_delivery_sinks.py'
