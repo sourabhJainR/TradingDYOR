@@ -116,7 +116,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run shared source and HTTP host parity on this platform
         working-directory: .ardisa-under-test
-        run: cargo test -p aifocus-core --test application_host_parity
+        run: cargo test -p ardisa-core --test application_host_parity
       - name: Record platform-specific evidence
         if: always()
         shell: bash
@@ -133,7 +133,7 @@ jobs:
             "tradingdyor_pr_head_sha": os.environ.get("TRADINGDYOR_PR_HEAD_SHA"),
             "ardisa_expected_sha": os.environ["ARDISA_PIN"],
             "ardisa_tested_sha": subprocess.check_output(["git", "-C", ".ardisa-under-test", "rev-parse", "HEAD"], text=True).strip(),
-            "command": "cargo test -p aifocus-core --test application_host_parity",
+            "command": "cargo test -p ardisa-core --test application_host_parity",
             "synthetic_fixtures_only": True,
             "production_tradingdyor_logic_changed": False
           }
