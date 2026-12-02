@@ -42,10 +42,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: sourabhJainR/AUREN
-          ref: ce35c031a74530facac3f892feaed3610083318e
+          ref: 6ec4907002d6fcf859feb78e429f46f687772f6b
           path: .auren-mcp-inventory-under-test
       - name: Verify exact AUREN MCP inventory revision
-        run: test "$(git -C .auren-mcp-inventory-under-test rev-parse HEAD)" = "ce35c031a74530facac3f892feaed3610083318e"
+        run: test "$(git -C .auren-mcp-inventory-under-test rev-parse HEAD)" = "6ec4907002d6fcf859feb78e429f46f687772f6b"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -95,7 +95,7 @@ jobs:
         env:
           AUREN_PIN: 46dd287fd4ca40abc719ba4e819f58e3c9fdef07
           AUREN_WRITE_BOUNDARY_PIN: 97ea77299e3abd7ff4f2151df4e7963e4502f420
-          AUREN_MCP_INVENTORY_PIN: ce35c031a74530facac3f892feaed3610083318e
+          AUREN_MCP_INVENTORY_PIN: 6ec4907002d6fcf859feb78e429f46f687772f6b
           TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
