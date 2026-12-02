@@ -22,7 +22,7 @@ From the TradingDYOR repository root, with a separate Ardisa checkout:
 
 ```bash
 ARDISA_ROOT=/path/to/Ardisa \
-ARDISA_REVISION=5337c73c66b4dd715ade3827d61dbe3b4012e71a \
+ARDISA_REVISION=1f75721d9268dfd6f6928b4f5e1c85883bbb1db7 \
 python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v
 ```
 
@@ -34,7 +34,7 @@ cargo install wasm-pack --version 0.13.1 --locked
 wasm-pack test --headless --chrome crates/ardisa-wasm
 ```
 
-The dedicated GitHub Actions workflow checks out Ardisa at the immutable candidate revision `5337c73c66b4dd715ade3827d61dbe3b4012e71a` from Ardisa PR #417, verifies the checkout SHA, runs the full workspace checks/tests, runs the browser WebAssembly parity test, and then runs the isolated cross-repository contracts. It uploads a seven-day evidence artifact with both repository SHAs and the commands executed. The candidate revision is a test target, not a runtime dependency. Refresh the pin after the candidate changes or merges before accepting a subsequent test-bed change.
+The dedicated GitHub Actions workflow checks out Ardisa at the immutable candidate revision `1f75721d9268dfd6f6928b4f5e1c85883bbb1db7` from Ardisa PR #417, verifies the checkout SHA, runs the full workspace checks/tests, runs the browser WebAssembly parity test, and then runs the isolated cross-repository contracts. It uploads a seven-day evidence artifact with both repository SHAs and the commands executed. The candidate revision is a test target, not a runtime dependency. Refresh the pin after the candidate changes or merges before accepting a subsequent test-bed change.
 
 ## Boundaries
 
@@ -42,12 +42,13 @@ Fixtures are synthetic and deterministic. No live market data, provider API, bro
 
 ## Cross-platform shared-host acceptance
 
-The workflow also runs the same compiled-source versus native HTTP host parity test on Ubuntu, Windows and macOS:
+The workflow also runs the shared compiled-source versus native HTTP host parity test and the platform-independent desktop close-lifecycle unit tests on Ubuntu, Windows and macOS:
 
 ```bash
 cargo test -p ardisa-core --test application_host_parity
+cargo test -p ardisa-desktop --lib
 ```
 
-Each runner verifies the immutable Ardisa candidate SHA and uploads a seven-day manifest containing the platform, TradingDYOR checkout/PR SHA, Ardisa expected/observed SHA and exact command. Fixtures remain synthetic.
+Each runner verifies the immutable Ardisa candidate SHA and uploads a seven-day manifest containing the platform, TradingDYOR checkout/PR SHA, Ardisa expected/observed SHA and both exact commands. Fixtures remain synthetic.
 
-This matrix validates the shared application runtime and loopback HTTP host across operating systems. It does **not** claim native desktop renderer lifecycle coverage on Windows or macOS: the current `host_lifecycle.rs` test is explicitly Linux-only and runs under Xvfb. The cross-platform desktop renderer still needs an injectable/headless backend or a safe native UI test harness before that claim can be made.
+This matrix validates shared application dispatch, the loopback HTTP host and the platform-independent desktop close-state helper across operating systems. It does **not** claim native desktop renderer lifecycle coverage on Windows or macOS: the actual `MinifbDesktopHost` window integration test remains Linux-only under Xvfb. Native accessibility and physical UI input parity are also not claimed.
