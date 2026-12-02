@@ -65,7 +65,7 @@ The pinned AUREN revision is a test target, not a runtime dependency of TradingD
 
 ## MCP inventory pagination candidate
 
-The same acceptance workflow checks out AUREN PR #1475 independently at immutable SHA `ce35c031a74530facac3f892feaed3610083318e` and runs the expanded MCP inventory suite:
+The same acceptance workflow checks out AUREN PR #1475 independently at immutable SHA `6ec4907002d6fcf859feb78e429f46f687772f6b` and runs the expanded MCP inventory suite:
 
 ```bash
 python -m unittest -v tests.test_mcp_tool_schema_preflight
