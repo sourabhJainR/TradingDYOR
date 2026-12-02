@@ -120,6 +120,7 @@ jobs:
           cargo test -p ardisa-core --test application_host_parity
           cargo test -p ardisa-desktop --lib
       - name: Set up Python for evidence manifest
+        if: always()
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
