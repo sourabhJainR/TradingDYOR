@@ -92,3 +92,58 @@ jobs:
           path: experiments/ardisa_compiler/evidence.json
           if-no-files-found: error
           retention-days: 7
+
+  application-host-parity:
+    name: Shared host parity (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out TradingDYOR test fixtures
+        uses: actions/checkout@v4
+      - name: Check out pinned Ardisa compiler
+        uses: actions/checkout@v4
+        with:
+          repository: sourabhJainR/Ardisa
+          ref: 5337c73c66b4dd715ade3827d61dbe3b4012e71a
+          path: .ardisa-under-test
+      - name: Verify exact Ardisa revision
+        run: test "$(git -C .ardisa-under-test rev-parse HEAD)" = "5337c73c66b4dd715ade3827d61dbe3b4012e71a"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run shared source and HTTP host parity on this platform
+        working-directory: .ardisa-under-test
+        run: cargo test -p aifocus-core --test application_host_parity
+      - name: Record platform-specific evidence
+        if: always()
+        shell: bash
+        env:
+          ARDISA_PIN: 5337c73c66b4dd715ade3827d61dbe3b4012e71a
+          TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, subprocess
+          manifest = {
+            "contract": "ardisa-cross-platform-host-parity-v1",
+            "runner_os": os.environ.get("RUNNER_OS"),
+            "tradingdyor_checkout_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+            "tradingdyor_pr_head_sha": os.environ.get("TRADINGDYOR_PR_HEAD_SHA"),
+            "ardisa_expected_sha": os.environ["ARDISA_PIN"],
+            "ardisa_tested_sha": subprocess.check_output(["git", "-C", ".ardisa-under-test", "rev-parse", "HEAD"], text=True).strip(),
+            "command": "cargo test -p aifocus-core --test application_host_parity",
+            "synthetic_fixtures_only": True,
+            "production_tradingdyor_logic_changed": False
+          }
+          path = pathlib.Path("experiments/ardisa_compiler/evidence")
+          path.mkdir(parents=True, exist_ok=True)
+          (path / f"host-parity-{os.environ.get('RUNNER_OS', 'unknown').lower()}.json").write_text(json.dumps(manifest, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ardisa-host-parity-${{ matrix.os }}-${{ github.sha }}
+          path: experiments/ardisa_compiler/evidence/host-parity-*.json
+          if-no-files-found: error
+          retention-days: 7
