@@ -38,6 +38,14 @@ jobs:
           path: .auren-write-boundary-under-test
       - name: Verify exact AUREN execution-boundary revision
         run: test "$(git -C .auren-write-boundary-under-test rev-parse HEAD)" = "97ea77299e3abd7ff4f2151df4e7963e4502f420"
+      - name: Check out pinned AUREN MCP inventory candidate
+        uses: actions/checkout@v4
+        with:
+          repository: sourabhJainR/AUREN
+          ref: ce35c031a74530facac3f892feaed3610083318e
+          path: .auren-mcp-inventory-under-test
+      - name: Verify exact AUREN MCP inventory revision
+        run: test "$(git -C .auren-mcp-inventory-under-test rev-parse HEAD)" = "ce35c031a74530facac3f892feaed3610083318e"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -65,6 +73,10 @@ jobs:
         run: |
           cd .auren-under-test
           python -m unittest -v tests.test_mcp_tool_schema_preflight
+      - name: Run MCP inventory pagination and ambiguity acceptance
+        run: |
+          cd .auren-mcp-inventory-under-test
+          python -m unittest -v tests.test_mcp_tool_schema_preflight
       - name: Run persistent network recovery and daemon acceptance
         run: |
           python -m pip install pytest
@@ -83,6 +95,7 @@ jobs:
         env:
           AUREN_PIN: 46dd287fd4ca40abc719ba4e819f58e3c9fdef07
           AUREN_WRITE_BOUNDARY_PIN: 97ea77299e3abd7ff4f2151df4e7963e4502f420
+          AUREN_MCP_INVENTORY_PIN: ce35c031a74530facac3f892feaed3610083318e
           TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -92,20 +105,24 @@ jobs:
           trading_sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
           auren_sha=subprocess.check_output(['git','-C','.auren-under-test','rev-parse','HEAD'],text=True).strip()
           auren_write_boundary_sha=subprocess.check_output(['git','-C','.auren-write-boundary-under-test','rev-parse','HEAD'],text=True).strip()
+          auren_mcp_inventory_sha=subprocess.check_output(['git','-C','.auren-mcp-inventory-under-test','rev-parse','HEAD'],text=True).strip()
           manifest={
-            'contract':'auren-network-recovery-cross-repository-v1',
+            'contract':'auren-network-recovery-cross-repository-v2',
             'tradingdyor_tested_sha':trading_sha,
             'tradingdyor_pr_head_sha':os.environ.get('TRADINGDYOR_PR_HEAD_SHA'),
             'auren_expected_sha':os.environ.get('AUREN_PIN'),
             'auren_tested_sha':auren_sha,
             'auren_write_boundary_expected_sha':os.environ.get('AUREN_WRITE_BOUNDARY_PIN'),
             'auren_write_boundary_tested_sha':auren_write_boundary_sha,
+            'auren_mcp_inventory_expected_sha':os.environ.get('AUREN_MCP_INVENTORY_PIN'),
+            'auren_mcp_inventory_tested_sha':auren_mcp_inventory_sha,
             'workflow_run_id':os.environ.get('RUN_ID'),
             'workflow_attempt':os.environ.get('RUN_ATTEMPT'),
             'commands':[
               'python -m unittest -v tests.test_trusted_plan_dispatch tests.test_durable_approval tests.test_execution_controller_cancellation tests.test_graph_agent_team_crew_dispatch tests.test_graph_agent_crews tests.test_graph_worker_lifecycle tests.test_state_migration tests.test_agent_org_contract tests.test_container_sandboxed_arena_integration',
               'python -m unittest -v tests.test_repository_execution_preflight',
-              'python -m unittest -v tests.test_mcp_tool_schema_preflight',
+              'python -m unittest -v tests.test_mcp_tool_schema_preflight (merged-main recovery candidate)',
+              'python -m unittest -v tests.test_mcp_tool_schema_preflight (MCP inventory pagination candidate)',
               'python -m pytest -q tests/test_network_resilience.py tests/test_persistent_supervisor_daemon.py',
               'python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository',
               'python -m pytest -q tests/test_response_delivery_sinks.py'
