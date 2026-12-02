@@ -62,3 +62,13 @@ The HTTP host test persists receiver chunks before acknowledgement, simulates a 
 The dashboard HTTP route is the current resumable chunked transport. CLI stdout/file delivery remains atomic by design; it does not claim resumable chunking. MCP stdio retains bounded, fail-closed protocol frames and must not split a protocol frame into response chunks. This suite does not prove every provider/tool host path, an independent production isolation audit, or an operator staging rehearsal. Remaining cross-host integration work is tracked under AUREN issue #1140.
 
 The pinned AUREN revision is a test target, not a runtime dependency of TradingDYOR.
+
+## MCP inventory pagination candidate
+
+The same acceptance workflow checks out AUREN PR #1475 independently at immutable SHA `ce35c031a74530facac3f892feaed3610083318e` and runs the expanded MCP inventory suite:
+
+```bash
+python -m unittest -v tests.test_mcp_tool_schema_preflight
+```
+
+This candidate adds bounded full-pagination inventory validation before MCP dispatch. The acceptance cases cover duplicate tool names across pages, repeated cursors, schema drift and exact argument binding; each rejection is checked before the fixture records a `tools/call`. The evidence manifest records the expected and observed SHA separately from the merged-main recovery pin and the write-boundary pin. This proves the tested stdio adapter's inventory contract only; it does not establish remote MCP authentication, every external write adapter, or OS-level isolation.
