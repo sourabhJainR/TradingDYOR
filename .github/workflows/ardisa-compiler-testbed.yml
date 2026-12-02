@@ -111,6 +111,7 @@ jobs:
           ref: 5337c73c66b4dd715ade3827d61dbe3b4012e71a
           path: .ardisa-under-test
       - name: Verify exact Ardisa revision
+        shell: bash
         run: test "$(git -C .ardisa-under-test rev-parse HEAD)" = "5337c73c66b4dd715ade3827d61dbe3b4012e71a"
       - uses: dtolnay/rust-toolchain@stable
       - name: Run shared source and HTTP host parity on this platform
