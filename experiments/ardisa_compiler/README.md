@@ -39,3 +39,15 @@ The dedicated GitHub Actions workflow checks out Ardisa at the immutable candida
 ## Boundaries
 
 Fixtures are synthetic and deterministic. No live market data, provider API, broker, credentials, database, or TradingDYOR production module is used. The committed fixtures are not secret or independently held-out corpora. A pass proves only these compiler/runtime and host contracts on the pinned revision; it does not prove complete language support, cryptographic trust, OS isolation, formal verification, desktop lifecycle parity, or self-hosting. The Xvfb desktop smoke test is Linux-only and does not replace native accessibility or physical input testing on each operating system. Proof/Trace remain fail-closed where source-level native operations are unsupported. Never use this experiment as a trading recommendation or decision signal.
+
+## Cross-platform shared-host acceptance
+
+The workflow also runs the same compiled-source versus native HTTP host parity test on Ubuntu, Windows and macOS:
+
+```bash
+cargo test -p aifocus-core --test application_host_parity
+```
+
+Each runner verifies the immutable Ardisa candidate SHA and uploads a seven-day manifest containing the platform, TradingDYOR checkout/PR SHA, Ardisa expected/observed SHA and exact command. Fixtures remain synthetic.
+
+This matrix validates the shared application runtime and loopback HTTP host across operating systems. It does **not** claim native desktop renderer lifecycle coverage on Windows or macOS: the current `host_lifecycle.rs` test is explicitly Linux-only and runs under Xvfb. The cross-platform desktop renderer still needs an injectable/headless backend or a safe native UI test harness before that claim can be made.
