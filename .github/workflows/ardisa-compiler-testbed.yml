@@ -117,6 +117,10 @@ jobs:
       - name: Run shared source and HTTP host parity on this platform
         working-directory: .ardisa-under-test
         run: cargo test -p ardisa-core --test application_host_parity
+      - name: Set up Python for evidence manifest
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Record platform-specific evidence
         if: always()
         shell: bash
