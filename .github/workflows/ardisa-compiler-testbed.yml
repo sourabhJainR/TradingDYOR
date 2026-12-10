@@ -117,7 +117,7 @@ jobs:
       - name: Run shared source, HTTP host and desktop lifecycle contracts on this platform
         working-directory: .ardisa-under-test
         run: |
-          cargo test -p ardisa-core --test application_host_parity
+          cargo test -p ardisa-wasm --test application_parity
           cargo test -p ardisa-desktop --lib
       - name: Set up Python for evidence manifest
         if: always()
@@ -141,7 +141,7 @@ jobs:
             "ardisa_expected_sha": os.environ["ARDISA_PIN"],
             "ardisa_tested_sha": subprocess.check_output(["git", "-C", ".ardisa-under-test", "rev-parse", "HEAD"], text=True).strip(),
             "commands": [
-              "cargo test -p ardisa-core --test application_host_parity",
+              "cargo test -p ardisa-wasm --test application_parity",
               "cargo test -p ardisa-desktop --lib"
             ],
             "synthetic_fixtures_only": True,
