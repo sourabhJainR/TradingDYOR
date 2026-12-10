@@ -22,7 +22,7 @@ From the TradingDYOR repository root, with a separate Ardisa checkout:
 
 ```bash
 ARDISA_ROOT=/path/to/Ardisa \
-ARDISA_REVISION=1f75721d9268dfd6f6928b4f5e1c85883bbb1db7 \
+ARDISA_REVISION=65850b091c7e2d1a0aae3c43679933d544ab9600 \
 python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v
 ```
 
@@ -34,7 +34,7 @@ cargo install wasm-pack --version 0.13.1 --locked
 wasm-pack test --headless --chrome crates/ardisa-wasm
 ```
 
-The dedicated GitHub Actions workflow checks out Ardisa at the immutable candidate revision `1f75721d9268dfd6f6928b4f5e1c85883bbb1db7` from Ardisa PR #417, verifies the checkout SHA, runs the full workspace checks/tests, runs the browser WebAssembly parity test, and then runs the isolated cross-repository contracts. It uploads a seven-day evidence artifact with both repository SHAs and the commands executed. The candidate revision is a test target, not a runtime dependency. Refresh the pin after the candidate changes or merges before accepting a subsequent test-bed change.
+The dedicated GitHub Actions workflow checks out Ardisa at the immutable candidate revision `65850b091c7e2d1a0aae3c43679933d544ab9600` from Ardisa PR #417, verifies the checkout SHA, runs the full workspace checks/tests, runs the browser WebAssembly parity test, and then runs the isolated cross-repository contracts. It uploads a seven-day evidence artifact with both repository SHAs and the commands executed. The candidate revision is a test target, not a runtime dependency. Refresh the pin after the candidate changes or merges before accepting a subsequent test-bed change.
 
 ## Boundaries
 
@@ -52,3 +52,14 @@ cargo test -p ardisa-desktop --lib
 Each runner verifies the immutable Ardisa candidate SHA and uploads a seven-day manifest containing the platform, TradingDYOR checkout/PR SHA, Ardisa expected/observed SHA and both exact commands. Fixtures remain synthetic.
 
 This matrix validates shared application dispatch, the loopback HTTP host and the platform-independent desktop close-state helper across operating systems. It does **not** claim native desktop renderer lifecycle coverage on Windows or macOS: the actual `MinifbDesktopHost` window integration test remains Linux-only under Xvfb. Native accessibility and physical UI input parity are also not claimed.
+
+
+## Desktop renderer state-lifecycle candidate (#418)
+
+The acceptance pin is now Ardisa PR #418 at immutable commit `65850b091c7e2d1a0aae3c43679933d544ab9600`. In addition to the existing compiler/runtime and host contracts, `cargo test -p ardisa-desktop --lib` exercises the renderer's active-node state boundary. The candidate adds deterministic unit tests for:
+
+- Retaining input state only for active text-input nodes after a UI-tree replacement.
+- Retaining enabled overrides only for active nodes.
+- Clearing all retained node state when the presented tree becomes empty.
+
+The desktop implementation also rejects `SetText` for inactive/non-text-input nodes and `SetEnabled` for inactive nodes, prunes stale entries during `present`, and clears focus when the focused node disappears or changes kind. These are renderer unit-level contracts; they do not establish native accessibility or cross-platform physical-window lifecycle parity. The dedicated workflow verifies the exact candidate SHA before running the full workspace, browser WASM, and three-platform host tests.
