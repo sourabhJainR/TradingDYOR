@@ -45,7 +45,7 @@ Fixtures are synthetic and deterministic. No live market data, provider API, bro
 The workflow also runs the shared compiled-source versus native HTTP host parity test and the platform-independent desktop close-lifecycle unit tests on Ubuntu, Windows and macOS:
 
 ```bash
-cargo test -p ardisa-core --test application_host_parity
+cargo test -p ardisa-wasm --test application_parity
 cargo test -p ardisa-desktop --lib
 ```
 
