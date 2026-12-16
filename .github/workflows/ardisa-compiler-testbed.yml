@@ -18,7 +18,7 @@ permissions:
 jobs:
   ardisa-compiler-runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out TradingDYOR test fixtures
         uses: actions/checkout@v4
@@ -26,12 +26,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: sourabhJainR/Ardisa
-          ref: 310a7dcb3d0968b4b7a5cb5764b038e075bfbf73
+          ref: 1f75721d9268dfd6f6928b4f5e1c85883bbb1db7
           path: .ardisa-under-test
       - name: Verify exact Ardisa revision
-        run: test "$(git -C .ardisa-under-test rev-parse HEAD)" = "310a7dcb3d0968b4b7a5cb5764b038e075bfbf73"
-      - name: Set up Rust
+        run: test "$(git -C .ardisa-under-test rev-parse HEAD)" = "1f75721d9268dfd6f6928b4f5e1c85883bbb1db7"
+      - name: Set up Rust and WebAssembly target
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -41,9 +43,118 @@ jobs:
         run: cargo check --workspace --all-targets
       - name: Run Ardisa workspace tests
         working-directory: .ardisa-under-test
-        run: cargo test --workspace --all-targets
+        run: xvfb-run -a cargo test --workspace --all-targets
+      - name: Install pinned wasm-pack
+        run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Run real browser WebAssembly parity
+        working-directory: .ardisa-under-test
+        run: wasm-pack test --headless --chrome crates/ardisa-wasm
       - name: Run cross-repository compiler/runtime contracts
         env:
           ARDISA_ROOT: ${{ github.workspace }}/.ardisa-under-test
-          ARDISA_REVISION: 310a7dcb3d0968b4b7a5cb5764b038e075bfbf73
+          ARDISA_REVISION: 1f75721d9268dfd6f6928b4f5e1c85883bbb1db7
         run: python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v
+      - name: Record immutable test manifest
+        if: always()
+        env:
+          ARDISA_PIN: 1f75721d9268dfd6f6928b4f5e1c85883bbb1db7
+          TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, subprocess
+          trading_sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          ardisa_sha=subprocess.check_output(['git','-C','.ardisa-under-test','rev-parse','HEAD'],text=True).strip()
+          manifest={
+            'contract':'ardisa-cross-repository-acceptance-v2',
+            'tradingdyor_tested_sha':trading_sha,
+            'tradingdyor_pr_head_sha':os.environ.get('TRADINGDYOR_PR_HEAD_SHA'),
+            'ardisa_expected_sha':os.environ.get('ARDISA_PIN'),
+            'ardisa_tested_sha':ardisa_sha,
+            'workflow_run_id':os.environ.get('RUN_ID'),
+            'workflow_attempt':os.environ.get('RUN_ATTEMPT'),
+            'commands':[
+              'cargo check --workspace --all-targets',
+              'xvfb-run -a cargo test --workspace --all-targets',
+              'wasm-pack test --headless --chrome crates/ardisa-wasm',
+              "python -m unittest discover -s experiments/ardisa_compiler -p 'runtime_*_contract.py' -v"
+            ],
+            'production_tradingdyor_logic_changed':False,
+            'self_hosting_claim':'not_asserted'
+          }
+          pathlib.Path('experiments/ardisa_compiler/evidence.json').write_text(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ardisa-acceptance-evidence-${{ github.sha }}
+          path: experiments/ardisa_compiler/evidence.json
+          if-no-files-found: error
+          retention-days: 7
+
+  application-host-parity:
+    name: Shared host parity (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out TradingDYOR test fixtures
+        uses: actions/checkout@v4
+      - name: Check out pinned Ardisa compiler
+        uses: actions/checkout@v4
+        with:
+          repository: sourabhJainR/Ardisa
+          ref: 1f75721d9268dfd6f6928b4f5e1c85883bbb1db7
+          path: .ardisa-under-test
+      - name: Verify exact Ardisa revision
+        shell: bash
+        run: test "$(git -C .ardisa-under-test rev-parse HEAD)" = "1f75721d9268dfd6f6928b4f5e1c85883bbb1db7"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run shared source, HTTP host and desktop lifecycle contracts on this platform
+        working-directory: .ardisa-under-test
+        run: |
+          cargo test -p ardisa-core --test application_host_parity
+          cargo test -p ardisa-desktop --lib
+      - name: Set up Python for evidence manifest
+        if: always()
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record platform-specific evidence
+        if: always()
+        shell: bash
+        env:
+          ARDISA_PIN: 1f75721d9268dfd6f6928b4f5e1c85883bbb1db7
+          TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, subprocess
+          manifest = {
+            "contract": "ardisa-cross-platform-host-parity-v1",
+            "runner_os": os.environ.get("RUNNER_OS"),
+            "tradingdyor_checkout_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+            "tradingdyor_pr_head_sha": os.environ.get("TRADINGDYOR_PR_HEAD_SHA"),
+            "ardisa_expected_sha": os.environ["ARDISA_PIN"],
+            "ardisa_tested_sha": subprocess.check_output(["git", "-C", ".ardisa-under-test", "rev-parse", "HEAD"], text=True).strip(),
+            "commands": [
+              "cargo test -p ardisa-core --test application_host_parity",
+              "cargo test -p ardisa-desktop --lib"
+            ],
+            "synthetic_fixtures_only": True,
+            "production_tradingdyor_logic_changed": False
+          }
+          path = pathlib.Path("experiments/ardisa_compiler/evidence")
+          path.mkdir(parents=True, exist_ok=True)
+          (path / f"host-parity-{os.environ.get('RUNNER_OS', 'unknown').lower()}.json").write_text(json.dumps(manifest, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ardisa-host-parity-${{ matrix.os }}-${{ github.sha }}
+          path: experiments/ardisa_compiler/evidence/host-parity-*.json
+          if-no-files-found: error
+          retention-days: 7
