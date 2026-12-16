@@ -18,18 +18,34 @@ permissions:
 jobs:
   auren-delivery-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out TradingDYOR
         uses: actions/checkout@v4
-      - name: Check out pinned AUREN implementation
+      - name: Check out pinned AUREN recovery candidate
         uses: actions/checkout@v4
         with:
           repository: sourabhJainR/AUREN
-          ref: f021e794ae700a4b8294f257eeed97e3bb50887c
+          ref: 46dd287fd4ca40abc719ba4e819f58e3c9fdef07
           path: .auren-under-test
       - name: Verify exact AUREN revision
-        run: test "$(git -C .auren-under-test rev-parse HEAD)" = "f021e794ae700a4b8294f257eeed97e3bb50887c"
+        run: test "$(git -C .auren-under-test rev-parse HEAD)" = "46dd287fd4ca40abc719ba4e819f58e3c9fdef07"
+      - name: Check out pinned AUREN execution-boundary candidate
+        uses: actions/checkout@v4
+        with:
+          repository: sourabhJainR/AUREN
+          ref: 97ea77299e3abd7ff4f2151df4e7963e4502f420
+          path: .auren-write-boundary-under-test
+      - name: Verify exact AUREN execution-boundary revision
+        run: test "$(git -C .auren-write-boundary-under-test rev-parse HEAD)" = "97ea77299e3abd7ff4f2151df4e7963e4502f420"
+      - name: Check out pinned AUREN MCP inventory candidate
+        uses: actions/checkout@v4
+        with:
+          repository: sourabhJainR/AUREN
+          ref: 6ec4907002d6fcf859feb78e429f46f687772f6b
+          path: .auren-mcp-inventory-under-test
+      - name: Verify exact AUREN MCP inventory revision
+        run: test "$(git -C .auren-mcp-inventory-under-test rev-parse HEAD)" = "6ec4907002d6fcf859feb78e429f46f687772f6b"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -57,8 +73,68 @@ jobs:
         run: |
           cd .auren-under-test
           python -m unittest -v tests.test_mcp_tool_schema_preflight
-      - name: Run AUREN CLI and sink delivery contracts
+      - name: Run MCP inventory pagination and ambiguity acceptance
+        run: |
+          cd .auren-mcp-inventory-under-test
+          python -m unittest -v tests.test_mcp_tool_schema_preflight
+      - name: Run persistent network recovery and daemon acceptance
         run: |
           python -m pip install pytest
           cd .auren-under-test
+          python -m pytest -q tests/test_network_resilience.py tests/test_persistent_supervisor_daemon.py
+      - name: Run canonical-plan and sandbox command-boundary acceptance
+        run: |
+          cd .auren-write-boundary-under-test
+          python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository tests.test_impact_policy tests.test_graph_workspace_adoption
+      - name: Run AUREN CLI and sink delivery contracts
+        run: |
+          cd .auren-under-test
           python -m pytest -q tests/test_response_delivery_sinks.py
+      - name: Record immutable test manifest
+        if: always()
+        env:
+          AUREN_PIN: 46dd287fd4ca40abc719ba4e819f58e3c9fdef07
+          AUREN_WRITE_BOUNDARY_PIN: 97ea77299e3abd7ff4f2151df4e7963e4502f420
+          AUREN_MCP_INVENTORY_PIN: 6ec4907002d6fcf859feb78e429f46f687772f6b
+          TRADINGDYOR_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, subprocess
+          trading_sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          auren_sha=subprocess.check_output(['git','-C','.auren-under-test','rev-parse','HEAD'],text=True).strip()
+          auren_write_boundary_sha=subprocess.check_output(['git','-C','.auren-write-boundary-under-test','rev-parse','HEAD'],text=True).strip()
+          auren_mcp_inventory_sha=subprocess.check_output(['git','-C','.auren-mcp-inventory-under-test','rev-parse','HEAD'],text=True).strip()
+          manifest={
+            'contract':'auren-network-recovery-cross-repository-v2',
+            'tradingdyor_tested_sha':trading_sha,
+            'tradingdyor_pr_head_sha':os.environ.get('TRADINGDYOR_PR_HEAD_SHA'),
+            'auren_expected_sha':os.environ.get('AUREN_PIN'),
+            'auren_tested_sha':auren_sha,
+            'auren_write_boundary_expected_sha':os.environ.get('AUREN_WRITE_BOUNDARY_PIN'),
+            'auren_write_boundary_tested_sha':auren_write_boundary_sha,
+            'auren_mcp_inventory_expected_sha':os.environ.get('AUREN_MCP_INVENTORY_PIN'),
+            'auren_mcp_inventory_tested_sha':auren_mcp_inventory_sha,
+            'workflow_run_id':os.environ.get('RUN_ID'),
+            'workflow_attempt':os.environ.get('RUN_ATTEMPT'),
+            'commands':[
+              'python -m unittest -v tests.test_trusted_plan_dispatch tests.test_durable_approval tests.test_execution_controller_cancellation tests.test_graph_agent_team_crew_dispatch tests.test_graph_agent_crews tests.test_graph_worker_lifecycle tests.test_state_migration tests.test_agent_org_contract tests.test_container_sandboxed_arena_integration',
+              'python -m unittest -v tests.test_repository_execution_preflight',
+              'cd .auren-under-test && python -m unittest -v tests.test_mcp_tool_schema_preflight',
+              'cd .auren-mcp-inventory-under-test && python -m unittest -v tests.test_mcp_tool_schema_preflight',
+              'python -m pytest -q tests/test_network_resilience.py tests/test_persistent_supervisor_daemon.py',
+              'python -m unittest -v tests.test_canonical_execution_plan tests.test_sandboxed_repository',
+              'python -m pytest -q tests/test_response_delivery_sinks.py'
+            ],
+            'production_tradingdyor_logic_changed':False
+          }
+          pathlib.Path('experiments/auren_runtime_delivery/evidence.json').write_text(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auren-recovery-acceptance-evidence-${{ github.sha }}
+          path: experiments/auren_runtime_delivery/evidence.json
+          if-no-files-found: error
+          retention-days: 7
