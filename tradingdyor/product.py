@@ -239,9 +239,12 @@ class ProductStore:
                 raise ValueError("snapshot as_of must be an ISO timestamp")
             as_of = as_of.isoformat()
         try:
-            datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+            parsed_as_of = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+            if parsed_as_of.tzinfo is None:
+                raise ValueError("snapshot as_of must include a timezone")
+            as_of = parsed_as_of.astimezone(timezone.utc).isoformat()
         except ValueError as exc:
-            raise ValueError("snapshot as_of must be an ISO timestamp") from exc
+            raise ValueError("snapshot as_of must be a timezone-aware ISO timestamp") from exc
         with self._connection() as con:
             con.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?,?)",
                         (symbol, as_of, json.dumps(payload, sort_keys=True, default=str)))

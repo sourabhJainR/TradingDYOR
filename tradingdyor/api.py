@@ -836,8 +836,15 @@ def research_product_watchlist(name: str):
             brief = research_brief(symbol)
             store.save_snapshot(symbol, brief)
             results[symbol] = brief
+            research_status = (brief.get("research") or {}).get("status", "unavailable")
             fundamentals = brief.get("fundamentals") or {}
-            snapshots[symbol] = fundamentals
+            if research_status == "complete" and isinstance(fundamentals, dict):
+                snapshots[symbol] = dict(fundamentals)
+                evidence = brief.get("evidence") or {}
+                if evidence.get("coverage") is not None:
+                    snapshots[symbol]["evidence_coverage"] = evidence["coverage"]
+            else:
+                errors.append({"ticker": symbol, "status": research_status})
         except Exception as exc:
             errors.append({"ticker": symbol, "status": "unavailable",
                            "error_type": type(exc).__name__})

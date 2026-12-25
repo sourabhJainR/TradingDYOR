@@ -192,13 +192,19 @@ def run_cycle(
                 if not isinstance(brief, dict):
                     raise ValueError("brief provider returned an invalid response")
                 store.save_snapshot(ticker, brief)
-                researched[ticker] = {
-                    "status": (brief.get("research") or {}).get("status", "unavailable"),
-                    "brief": brief,
-                }
+                research_status = (brief.get("research") or {}).get("status", "unavailable")
+                researched[ticker] = {"status": research_status, "brief": brief}
                 fundamentals = brief.get("fundamentals")
-                if isinstance(fundamentals, dict):
-                    watchlist_snapshots[ticker] = fundamentals
+                if research_status == "complete" and isinstance(fundamentals, dict):
+                    watchlist_snapshots[ticker] = dict(fundamentals)
+                    evidence = brief.get("evidence") or {}
+                    if evidence.get("coverage") is not None:
+                        watchlist_snapshots[ticker]["evidence_coverage"] = evidence["coverage"]
+                elif research_status != "complete":
+                    watchlist_errors.append({
+                        "watchlist": watchlist["name"], "ticker": ticker,
+                        "status": research_status,
+                    })
             except Exception as exc:
                 watchlist_errors.append({"watchlist": watchlist["name"], "ticker": ticker,
                                          "error_type": type(exc).__name__})
