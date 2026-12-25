@@ -38,11 +38,22 @@ async function loadLearning(){try{const d=await (await fetch("/learning/experien
 
 async function apiJson(path,method="GET",body=null){const r=await fetch(path,{method,headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.detail?.message||d.detail||"Request failed ("+r.status+")");return d}
 async function loadProductWorkflows(){
- for(const [path,id,key] of [["/product/watchlists","wlRows","watchlists"],["/product/screeners","scRows","screeners"],["/product/alerts","alRows","alerts"]]){
-  try{const d=await apiJson(path);$(id).innerHTML=(d[key]||[]).map(x=>'<div class="row"><strong>'+esc(x.name||x.ticker)+'</strong><span>'+esc(x.market||x.metric||"")+'</span><div>'+esc(JSON.stringify(x.tickers||x.filters||{operator:x.operator,threshold:x.threshold}))+'</div><span>'+esc(x.updated_at||x.enabled?"Saved":"")+'</span></div>').join("")||'<div class="muted">No saved items.</div>'}catch(e){$(id).textContent=e.message}
- }
+ try{
+  const w=await apiJson("/product/watchlists");
+  $("#wlRows").innerHTML=(w.watchlists||[]).map(x=>'<div class="row"><strong>'+esc(x.name)+'</strong><span>Watchlist</span><div>'+esc(x.tickers.join(", "))+'</div><button data-run-wl="'+esc(x.name)+'">Research</button></div>').join("")||'<div class="muted">No saved watchlists.</div>';
+  const s=await apiJson("/product/screeners");
+  $("#scRows").innerHTML=(s.screeners||[]).map(x=>'<div class="row"><strong>'+esc(x.name)+'</strong><span>'+esc(x.market)+'</span><div>'+esc(JSON.stringify(x.filters))+'</div><button data-run-sc="'+esc(x.name)+'">Run screener</button></div>').join("")||'<div class="muted">No saved screeners.</div>';
+  const a=await apiJson("/product/alerts");
+  $("#alRows").innerHTML=(a.alerts||[]).map(x=>'<div class="row"><strong>'+esc(x.name)+'</strong><span>'+esc(x.ticker)+'</span><div>'+esc(x.metric+" "+x.operator+" "+x.threshold)+'</div><button data-toggle-alert="'+x.id+'" data-enabled="'+x.enabled+'">'+(x.enabled?"Disable":"Enable")+'</button></div>').join("")||'<div class="muted">No alerts.</div>';
+ }catch(e){$("#wlRows").textContent=e.message}
  try{const d=await apiJson("/product/performance"),m=d.model_performance||{};$("#performanceRows").innerHTML='<div class="small">Status: '+esc(m.status)+'</div><div class="small">Resolved observations: '+esc(m.observations)+'</div><div class="small">Directional accuracy: '+(m.directional_accuracy==null?"Insufficient sample":(m.directional_accuracy*100).toFixed(1)+"%")+'</div><div class="small">Average excess return: '+(m.avg_excess_return==null?"Unavailable":(m.avg_excess_return*100).toFixed(2)+"%")+'</div><div class="small">Risk breach rate: '+(m.risk_breach_rate==null?"Unavailable":(m.risk_breach_rate*100).toFixed(1)+"%")+'</div><div class="small muted">Model metrics only. No investment action is derived here.</div>'}catch(e){$("#performanceRows").textContent=e.message}
 }
+document.body.addEventListener("click",async e=>{
+ const wl=e.target.closest("[data-run-wl]"),sc=e.target.closest("[data-run-sc]"),al=e.target.closest("[data-toggle-alert]");
+ if(wl){const name=wl.dataset.runWl;wl.disabled=true;try{const d=await apiJson("/product/watchlists/"+encodeURIComponent(name)+"/research","POST",{});$("#compareResults").textContent="Watchlist "+name+": "+Object.keys(d.results||{}).length+" researched; "+(d.alerts?.triggered||[]).length+" alerts triggered; "+(d.errors||[]).length+" unavailable."}catch(err){$("#compareResults").textContent=err.message}finally{wl.disabled=false}}
+ if(sc){const name=sc.dataset.runSc;sc.disabled=true;try{const d=await apiJson("/product/screeners/"+encodeURIComponent(name)+"/run","POST",{});$("#compareResults").innerHTML='<div class="small">Screener '+esc(name)+' · '+esc(d.status)+' · '+esc(d.screened_count)+' screened</div>'+((d.included||[]).map(x=>'<div class="row"><strong>'+esc(x.ticker)+'</strong><span>'+esc(x.exchange||"")+'</span><div>'+esc(x.name||"")+'</div><span>'+esc(x.snapshot?.market_cap??"")+'</span></div>').join(""))}catch(err){$("#compareResults").textContent=err.message}finally{sc.disabled=false}}
+ if(al){const enabled=al.dataset.enabled!=="true";try{await apiJson("/product/alerts/"+al.dataset.toggleAlert,"PATCH",{enabled});loadProductWorkflows()}catch(err){alert(err.message)}}
+});
 $("#wlSave").onclick=async()=>{try{await apiJson("/product/watchlists","POST",{name:$("#wlName").value,tickers:$("#wlTickers").value.split(",").map(x=>x.trim()).filter(Boolean)});loadProductWorkflows()}catch(e){alert(e.message)}};
 $("#scSave").onclick=async()=>{try{await apiJson("/product/screeners","POST",{name:$("#scName").value,market:$("#scMarket").value,filters:JSON.parse($("#scFilters").value||"{}")});loadProductWorkflows()}catch(e){alert(e.message)}};
 $("#alSave").onclick=async()=>{try{await apiJson("/product/alerts","POST",{name:$("#alName").value,ticker:$("#alTicker").value,metric:$("#alMetric").value,operator:$("#alOperator").value,threshold:Number($("#alThreshold").value)});loadProductWorkflows()}catch(e){alert(e.message)}};
