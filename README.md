@@ -62,7 +62,7 @@ API:
 - `GET /research/screener?market=US|INDIA&limit=12` — bounded exchange-universe screener with explicit partial/timeout/missing-metric states.
 - `GET /brief/{ticker}` — responsive one-page UI.
 
-The news adapter does not infer publication time from GDELT's seen time. Missing publication timestamps remain null. The one-page brief runs its company collectors through the research graph: successful providers remain visible when another provider fails, the synthesis is marked partial, and evidence coverage/confidence are capped by completed selected tasks. Exchange directories provide candidate symbols, not a complete security master; ETFs, test issues and non-equity series are excluded. The screener never treats missing metrics as passing filters. Provider timeouts and stale universes are shown as partial results. The product still does not claim a complete point-in-time universe archive, full-article independent news verification or proven predictive skill. No trade execution is supported.
+The news adapter does not infer publication time from GDELT's seen time. Missing publication timestamps remain null. The one-page brief runs its company collectors through the research graph: successful providers remain visible when another provider fails, the synthesis is marked partial, and evidence coverage/confidence are capped by completed selected tasks. Exchange directories provide candidate symbols, not a complete security master; ETFs, test issues and non-equity series are excluded. The screener never treats missing metrics as passing filters. Provider timeouts and stale universes are shown as partial results. The scheduled Docker research cycle now archives immutable exchange-universe manifests from the first successful capture onward; it does not backfill earlier membership. Source verification hashes accessible publisher article text without retaining article bodies. Paywalled, redirected and inaccessible pages remain unverified. The product does not claim proven predictive skill until a sufficiently large, independent, point-in-time out-of-sample sample exists. No trade execution is supported.
 
 
 ## Point-in-time evidence
@@ -95,7 +95,7 @@ A stressed regime does not force a blanket HOLD. It reduces the score/confidence
 A bounded autonomous cycle screens US and India exchange universes, runs full briefs, executes saved screeners and watchlists, evaluates alert rules, stores dated snapshots and evaluates due outcomes. It emits a revision-stamped JSON report and never places trades.
 
 Investment assessments and model-performance reporting are separate:
-- POST /product/investment-assessment requires current price, evidence coverage, bear/base/bull fair values, explicit assumptions, two source domains, risks, catalysts and thesis invalidation. Stale or incomplete inputs force HOLD / insufficient evidence.
+- POST /product/investment-assessment requires current price, evidence coverage, bear/base/bull fair values, explicit assumptions, at least two independently verified publisher domains with accessible article text, risks, catalysts and thesis invalidation. Stale, unverified or incomplete inputs force HOLD / insufficient evidence.
 - GET /product/performance reports model accuracy, excess return, adverse movement, risk breaches and sample-aware calibration by market, sector, market-cap bucket, source, strategy, capability and horizon. It never emits an investment action.
 
 Saved product workflows:
@@ -109,4 +109,4 @@ Saved product workflows:
 
 Start the app with docker compose up -d --build and open http://127.0.0.1:8000. The named Docker volume preserves research history and saved workflows.
 
-Run one autonomous cycle with docker compose --profile scheduled run --rm research. Schedule that command with the host scheduler for durable recurring execution. The GitHub-hosted scheduled workflow uploads 30-day artifacts but does not restore state between runs. The API is single-user and localhost-bound by the Compose configuration; do not expose it to an untrusted network.
+Run one autonomous cycle with docker compose --profile scheduled run --rm research. Schedule that command with the host scheduler for durable recurring execution. The GitHub-hosted scheduled workflow uploads 30-day artifacts but does not restore state between runs. The API is single-user and localhost-bound by the Compose configuration; do not expose it to an untrusted network. For signed alert delivery, set TRADINGDYOR_ALERT_WEBHOOK_URL and TRADINGDYOR_ALERT_WEBHOOK_SECRET in the host environment before starting Compose. See docs/ACCEPTANCE_GAPS.md for source verification, archive coverage and operational limits.

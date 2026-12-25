@@ -94,3 +94,33 @@ def test_cycle_runs_saved_screener_watchlist_and_alerts(tmp_path):
     assert result["saved_screeners"][0]["name"] == "Quality"
     assert result["watchlists"][0]["name"] == "Core"
     assert result["alert_evaluation"]["triggered"][0]["ticker"] == "AAA"
+
+
+def test_autonomous_cycle_archives_fresh_official_universe_when_enabled(tmp_path, monkeypatch):
+    import tradingdyor.universe as universe_module
+
+    class FakeUniverseProvider:
+        def load(self, market, refresh=False):
+            assert market == "US"
+            return {
+                "status": "available",
+                "fetched_at": "2026-12-25T00:00:00+00:00",
+                "source_urls": ["https://exchange.example/list"],
+                "symbols": [{"ticker": "AAA", "name": "Alpha", "exchange": "NASDAQ"}],
+            }
+
+    monkeypatch.setattr(universe_module, "UniverseProvider", FakeUniverseProvider)
+    monkeypatch.setenv("TRADINGDYOR_ARCHIVE_UNIVERSES", "true")
+    monkeypatch.setenv("TRADINGDYOR_UNIVERSE_HISTORY_DB", str(tmp_path / "universe.sqlite"))
+    monkeypatch.setenv("TRADINGDYOR_ALERT_OUTBOX_DB", str(tmp_path / "outbox.sqlite"))
+
+    result = run_cycle(
+        ["US"], max_candidates=1, brief_limit=1,
+        screen_fn=lambda *_a, **_k: {
+            "status": "available", "candidate_count": 1, "next_offset": 1,
+            "included": [{"ticker": "AAA", "snapshot": {}}], "excluded": [],
+        },
+        brief_fn=lambda *_a, **_k: {"research": {"status": "complete"}},
+    )
+    assert result["universe_archives"][0]["symbol_count"] == 1
+    assert len(result["universe_archives"][0]["manifest_sha256"]) == 64

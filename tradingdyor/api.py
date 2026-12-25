@@ -772,19 +772,28 @@ def product_investment_assessment(payload: dict):
     try:
         if not isinstance(payload.get("ticker"), str):
             raise ValueError("ticker must be a string")
-        return build_investment_view(
+        from .source_verification import verify_sources
+        valuation = payload.get("valuation")
+        source_urls = valuation.get("sources", []) if isinstance(valuation, dict) else []
+        source_verification = verify_sources(source_urls)
+        contradictions = list(payload.get("contradictions") or [])
+        if source_verification["status"] != "verified":
+            contradictions.append("Valuation sources did not pass independent accessible-content verification")
+        result = build_investment_view(
             ticker=payload["ticker"],
             current_price=payload.get("current_price"),
             currency=payload.get("currency"),
             evidence_coverage=float(payload.get("evidence_coverage", 0.0)),
             price_as_of=payload.get("price_as_of"),
-            valuation=payload.get("valuation"),
+            valuation=valuation,
             horizon_months=int(payload.get("horizon_months", 12)),
             risks=payload.get("risks"),
             catalysts=payload.get("catalysts"),
             invalidation=payload.get("invalidation"),
-            contradictions=payload.get("contradictions"),
+            contradictions=contradictions,
         )
+        result["source_verification"] = source_verification
+        return result
     except KeyError as exc:
         raise HTTPException(400, f"missing required field: {exc.args[0]}")
     except (TypeError, ValueError) as exc:
@@ -870,3 +879,101 @@ def update_product_alert(alert_id: int, payload: dict):
     if not _product_store().set_alert_enabled(alert_id, payload["enabled"]):
         raise HTTPException(404, "alert not found")
     return {"updated": True, "id": alert_id, "enabled": payload["enabled"]}
+
+
+def _universe_history_path():
+    return os.environ.get("TRADINGDYOR_UNIVERSE_HISTORY_DB", ".tradingdyor/universe_history.sqlite")
+
+
+@app.post("/research/universe/archive/{market}")
+def archive_research_universe(market: str, refresh: bool = True):
+    from .universe import UniverseProvider
+    from .universe_history import UniverseHistoryStore
+    selected = market.strip().upper()
+    try:
+        universe = UniverseProvider().load(selected, refresh=refresh)
+        if universe.get("status") != "available":
+            raise HTTPException(503, {
+                "message": "a fresh official exchange universe is required for archival",
+                "status": universe.get("status"),
+                "error_type": universe.get("error_type"),
+            })
+        store = UniverseHistoryStore(_universe_history_path())
+        try:
+            return store.record(selected, universe)
+        finally:
+            store.close()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, f"universe archive unavailable: {type(exc).__name__}")
+
+
+@app.get("/research/universe/history/{market}")
+def research_universe_history(market: str, limit: int = 100):
+    from .universe_history import UniverseHistoryStore
+    try:
+        store = UniverseHistoryStore(_universe_history_path())
+        try:
+            return {"market": market.upper(), "snapshots": store.history(market, limit)}
+        finally:
+            store.close()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/research/universe/membership/{market}")
+def research_universe_membership(market: str, as_of: datetime):
+    from .universe_history import UniverseHistoryStore
+    try:
+        store = UniverseHistoryStore(_universe_history_path())
+        try:
+            return store.membership(market, as_of)
+        finally:
+            store.close()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/research/sources/verify")
+def verify_research_sources(payload: dict):
+    from .source_verification import verify_sources
+    try:
+        return verify_sources(payload.get("sources", []))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/research/news/{ticker}/verify")
+def verify_research_news_sources(ticker: str, timespan: str = "7d", limit: int = 5):
+    from .source_verification import verify_sources
+    symbol = ticker.strip().upper()
+    selected_market = "INDIA" if symbol.endswith((".NS", ".BO")) else "US"
+    try:
+        news = fetch_company_news(symbol, timespan=timespan, limit=max(1, min(limit, 8)),
+                                  market=selected_market)
+        urls = [row.get("url") for row in news.get("articles", []) if row.get("url")][:8]
+        verification = verify_sources(urls)
+        return {"ticker": symbol, "news_status": news.get("status"),
+                "article_count": len(urls), "verification": verification,
+                "news": news}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/product/alerts/deliver")
+def deliver_product_alerts(payload: dict):
+    from .webhook_delivery import WebhookOutbox
+    alerts = payload.get("alerts", [])
+    if not isinstance(alerts, list):
+        raise HTTPException(400, "alerts must be a list")
+    path = os.environ.get("TRADINGDYOR_ALERT_OUTBOX_DB", ".tradingdyor/alert_outbox.sqlite")
+    store = WebhookOutbox(path)
+    try:
+        queued = store.enqueue(alerts)
+        result = store.deliver_due()
+        return {"queued": queued, **result, "automated_trading": False}
+    finally:
+        store.close()
