@@ -176,9 +176,12 @@ def verify_sources(urls: list[str], *, session: Any = requests) -> dict[str, Any
         _registrable_domain(urlparse(row["url"]).hostname)
         for row in verified
     }
+    content_hashes = {row.get("content_hash") for row in verified if row.get("content_hash")}
+    is_verified = len(verified) >= 2 and len(domains) >= 2 and len(content_hashes) >= 2
     return {
-        "status": "verified" if len(verified) >= 2 and len(domains) >= 2 else "insufficient_verification",
+        "status": "verified" if is_verified else "insufficient_verification",
         "source_count": len(results), "verified_content_count": len(verified),
-        "independent_verified_domains": len(domains), "sources": results,
+        "independent_verified_domains": len(domains),
+        "unique_verified_content_hashes": len(content_hashes), "sources": results,
         "body_storage": "hash_only",
     }

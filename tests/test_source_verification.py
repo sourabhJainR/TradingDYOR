@@ -81,3 +81,17 @@ def test_subdomains_of_one_publisher_do_not_count_as_independent(monkeypatch):
     ])
     assert result["independent_verified_domains"] == 1
     assert result["status"] == "insufficient_verification"
+
+
+def test_syndicated_identical_article_text_does_not_count_as_two_sources(monkeypatch):
+    import tradingdyor.source_verification as module
+    monkeypatch.setattr(module, "verify_article_source", lambda url, **_kwargs: {
+        "url": url, "status": "verified_content", "content_hash": "same-digest"
+    })
+    result = verify_sources([
+        "https://publisher-one.example/story",
+        "https://publisher-two.example/story",
+    ])
+    assert result["independent_verified_domains"] == 2
+    assert result["unique_verified_content_hashes"] == 1
+    assert result["status"] == "insufficient_verification"
