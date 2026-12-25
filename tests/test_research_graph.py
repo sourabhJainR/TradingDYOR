@@ -41,6 +41,9 @@ def test_orchestrator_parallel_loop_and_learning(tmp_path):
     assert result.graph["completed"] == 2
     assert len(calls) == 2
     assert memory.capability_stats()["fundamentals"]["observations"] == 1.0
+    assert len(result.provider_metrics) == 2
+    assert all(item["cost_status"] == "not_metered" for item in result.provider_metrics)
+    assert all(item["duration_ms"] >= 0 for item in result.provider_metrics)
 
 
 def test_orchestrator_synthesizes_partial_results_after_provider_failure():
@@ -241,6 +244,8 @@ def test_research_graph_uses_shared_deadline_for_slow_provider():
     assert result.graph["nodes"]["news"]["error"] == "shared_deadline_exceeded"
     assert result.decision["research_status"] == "partial"
     assert result.decision["evidence_coverage"] <= 0.5
+    timed_out = [item for item in result.provider_metrics if item["capability"] == "news"]
+    assert timed_out and timed_out[0]["status"] == "timeout"
 
 
 def test_partial_news_source_is_not_counted_as_completed_coverage():

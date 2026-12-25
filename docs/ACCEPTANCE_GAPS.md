@@ -36,3 +36,9 @@
 - Source reliability is calibrated only from explicit human adjudications of claim outcomes. The API exposes `/research/source-reliability` and `/research/source-reliability/adjudications`; results remain provisional below 30 resolved claims and are not used to alter automatic scoring.
 - Walk-forward evaluation uses non-overlapping out-of-sample windows, next-session entry, training-only strategy selection, benchmark comparison and round-trip transaction costs. Fewer than 30 test windows are marked insufficient sample; predictive skill remains unclaimed.
 - Social feeds were evaluated as optional, not enabled by default: TradingDYOR does not scrape logged-in or restricted social pages. Add a provider only after documented API access, terms and rate limits are verified.
+
+## Release rollback and audit
+- Research input manifests are immutable and content-addressed; use GET /research/manifests/{manifest_sha256} to retrieve the exact stored input payload and verify its digest.
+- Application rollback is release-based: redeploy the prior known-good Git commit/image. Keep the persistent state volume; do not roll back by editing or deleting individual observations/manifests.
+- Before a schema or deployment change, take a backup of the full persistent state volume, including point-in-time observations, universe history, product state, outcomes, webhook outbox, source adjudications and research manifests. Restore the complete backup only when a data rollback is required.
+- No automated destructive rollback endpoint is exposed. This prevents a user-facing action from silently rewriting the evidence history.

@@ -273,3 +273,29 @@ def test_distinct_stories_are_grouped_under_company_event_without_collapsing():
     assert len({row["story_id"] for row in result["articles"]}) == 2
     assert len({row["event_id"] for row in result["articles"]}) == 1
     assert result["event_groups"][0]["story_count"] == 2
+
+
+def test_news_http_429_and_5xx_are_explicit_provider_failures():
+    import requests
+    from tradingdyor.news_sentiment import _fetch_gdelt
+
+    class RateLimited:
+        def get(self, *_args, **_kwargs):
+            class Response:
+                def raise_for_status(self):
+                    raise requests.HTTPError("HTTP 429")
+            return Response()
+
+    class ServerError:
+        def get(self, *_args, **_kwargs):
+            class Response:
+                def raise_for_status(self):
+                    raise requests.HTTPError("HTTP 503")
+            return Response()
+
+    rate_limited = _fetch_gdelt("ACME", "7d", 5, 2.0, RateLimited(), "ACME")
+    server_error = _fetch_gdelt("ACME", "7d", 5, 2.0, ServerError(), "ACME")
+    assert rate_limited["status"] == "unavailable"
+    assert rate_limited["error"] == "HTTPError"
+    assert server_error["status"] == "unavailable"
+    assert server_error["error"] == "HTTPError"
