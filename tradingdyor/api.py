@@ -369,6 +369,8 @@ def research_brief(ticker: str, timespan: str = "7d"):
             "retrieved_at": snapshot.get("retrieved_at"),
         },
         "recommendation": decision,
+        "recommendation_type": "research_model_signal_not_investment_assessment",
+        "investment_assessment": None,
         "fundamentals": snapshot,
         "events": {
             "filings": node_result("filings"),
