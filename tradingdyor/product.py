@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import math
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -22,7 +24,7 @@ class ProductStore:
     def __init__(self, path: str | Path | None = None):
         self.path = Path(path) if path else _db_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as con:
+        with self._connection() as con:
             con.executescript("""
                 CREATE TABLE IF NOT EXISTS watchlists(
                     name TEXT PRIMARY KEY, tickers_json TEXT NOT NULL,
@@ -50,6 +52,18 @@ class ProductStore:
         con.row_factory = sqlite3.Row
         return con
 
+    @contextmanager
+    def _connection(self):
+        con = self._connect()
+        try:
+            yield con
+            con.commit()
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            con.close()
+
     @staticmethod
     def _tickers(values: Any) -> list[str]:
         if not isinstance(values, list) or not values:
@@ -68,7 +82,7 @@ class ProductStore:
         return result
 
     def list_watchlists(self) -> list[dict[str, Any]]:
-        with self._connect() as con:
+        with self._connection() as con:
             rows = con.execute("SELECT * FROM watchlists ORDER BY name").fetchall()
         return [{"name": r["name"], "tickers": json.loads(r["tickers_json"]),
                  "created_at": r["created_at"], "updated_at": r["updated_at"]} for r in rows]
@@ -79,19 +93,19 @@ class ProductStore:
             raise ValueError("watchlist name must contain 1 to 80 characters")
         symbols = self._tickers(tickers)
         now = _now()
-        with self._connect() as con:
+        with self._connection() as con:
             con.execute("""INSERT INTO watchlists VALUES(?,?,?,?)
                 ON CONFLICT(name) DO UPDATE SET tickers_json=excluded.tickers_json,
                 updated_at=excluded.updated_at""", (name, json.dumps(symbols), now, now))
         return {"name": name, "tickers": symbols, "updated_at": now}
 
     def delete_watchlist(self, name: str) -> bool:
-        with self._connect() as con:
+        with self._connection() as con:
             cur = con.execute("DELETE FROM watchlists WHERE name=?", (name,))
         return cur.rowcount > 0
 
     def list_screeners(self) -> list[dict[str, Any]]:
-        with self._connect() as con:
+        with self._connection() as con:
             rows = con.execute("SELECT * FROM screeners ORDER BY name").fetchall()
         return [{"name": r["name"], "market": r["market"],
                  "filters": json.loads(r["filters_json"]),
@@ -117,7 +131,7 @@ class ProductStore:
             if key != "sector" and (isinstance(value, bool) or not isinstance(value, (int, float))):
                 raise ValueError(f"{key} must be numeric")
         now = _now()
-        with self._connect() as con:
+        with self._connection() as con:
             con.execute("""INSERT INTO screeners VALUES(?,?,?,?,?)
                 ON CONFLICT(name) DO UPDATE SET market=excluded.market,
                 filters_json=excluded.filters_json, updated_at=excluded.updated_at""",
@@ -125,7 +139,7 @@ class ProductStore:
         return {"name": name, "market": market, "filters": filters, "updated_at": now}
 
     def delete_screener(self, name: str) -> bool:
-        with self._connect() as con:
+        with self._connection() as con:
             cur = con.execute("DELETE FROM screeners WHERE name=?", (name,))
         return cur.rowcount > 0
 
@@ -138,12 +152,12 @@ class ProductStore:
             raise ValueError("unsupported alert metric")
         if operator not in {"gt", "gte", "lt", "lte", "eq"}:
             raise ValueError("operator must be gt, gte, lt, lte or eq")
-        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
-            raise ValueError("threshold must be numeric")
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(float(threshold)):
+            raise ValueError("threshold must be a finite number")
         label = str(name).strip()
         if not label or len(label) > 80:
             raise ValueError("alert name must contain 1 to 80 characters")
-        with self._connect() as con:
+        with self._connection() as con:
             cur = con.execute("""INSERT INTO alerts(name,ticker,metric,operator,threshold,created_at)
                 VALUES(?,?,?,?,?,?)""", (label, symbol, metric, operator, float(threshold), _now()))
             alert_id = cur.lastrowid
@@ -151,7 +165,7 @@ class ProductStore:
                 "operator": operator, "threshold": float(threshold), "enabled": True}
 
     def list_alerts(self) -> list[dict[str, Any]]:
-        with self._connect() as con:
+        with self._connection() as con:
             rows = con.execute("SELECT * FROM alerts ORDER BY id").fetchall()
         return [dict(r) | {"enabled": bool(r["enabled"])} for r in rows]
 
@@ -162,12 +176,12 @@ class ProductStore:
                      "lt":lambda a,b:a<b, "lte":lambda a,b:a<=b,
                      "eq":lambda a,b:a==b}
         triggered, unavailable = [], []
-        with self._connect() as con:
+        with self._connection() as con:
             rows = con.execute("SELECT * FROM alerts WHERE enabled=1 ORDER BY id").fetchall()
             for row in rows:
                 snapshot = snapshots.get(row["ticker"])
                 value = snapshot.get(row["metric"]) if isinstance(snapshot, dict) else None
-                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
                     unavailable.append({"id": row["id"], "ticker": row["ticker"],
                                         "metric": row["metric"], "status": "missing"})
                     continue
@@ -186,14 +200,14 @@ class ProductStore:
         as_of = payload.get("as_of") or payload.get("company", {}).get("as_of") or _now()
         if not isinstance(as_of, str):
             as_of = as_of.isoformat()
-        with self._connect() as con:
+        with self._connection() as con:
             con.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?,?)",
                         (symbol, as_of, json.dumps(payload, sort_keys=True, default=str)))
         return {"ticker": symbol, "as_of": as_of, "stored": True}
 
     def compare_snapshots(self, tickers: Any) -> dict[str, Any]:
         symbols = self._tickers(tickers)
-        with self._connect() as con:
+        with self._connection() as con:
             rows = con.execute(
                 "SELECT s.* FROM snapshots s JOIN (SELECT ticker,MAX(as_of) AS latest FROM snapshots GROUP BY ticker) x ON s.ticker=x.ticker AND s.as_of=x.latest WHERE s.ticker IN (" + ",".join("?" for _ in symbols) + ")",
                 symbols,

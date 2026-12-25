@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import math
 from typing import Any
 
 
@@ -25,8 +26,11 @@ def build_investment_view(
         raise ValueError("horizon_months must be between 1 and 60")
     if not 0 <= evidence_coverage <= 1:
         raise ValueError("evidence_coverage must be between 0 and 1")
-    if current_price is not None and current_price <= 0:
-        raise ValueError("current_price must be positive")
+    if current_price is not None and (
+        isinstance(current_price, bool) or not isinstance(current_price, (int, float))
+        or not math.isfinite(float(current_price)) or current_price <= 0
+    ):
+        raise ValueError("current_price must be a finite positive number")
     now = datetime.now(timezone.utc)
     price_time = None
     if price_as_of:
@@ -54,8 +58,9 @@ def build_investment_view(
                 break
             value = case.get("fair_value")
             assumptions = case.get("assumptions")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-                raise ValueError(f"{name} fair_value must be positive")
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(float(value)) or value <= 0):
+                raise ValueError(f"{name} fair_value must be a finite positive number")
             if not isinstance(assumptions, list) or not assumptions or not all(isinstance(x, str) and x.strip() for x in assumptions):
                 raise ValueError(f"{name} assumptions must be a non-empty list")
             cases[name] = {"fair_value": float(value), "assumptions": assumptions}
@@ -85,7 +90,6 @@ def build_investment_view(
             }
         base_return = scenarios["base"]["return"]
         bear_return = scenarios["bear"]["return"]
-        bull_return = scenarios["bull"]["return"]
         if evidence_coverage >= 0.65:
             if base_return >= 0.20 and bear_return > -0.35:
                 action = "BUY"
