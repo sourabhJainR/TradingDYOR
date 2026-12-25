@@ -25,3 +25,17 @@ Endpoints:
 ## Limits
 
 The current product store is single-process SQLite suitable for a single-user deployment volume. It is not a multi-tenant service or a distributed notification system. Alerts are evaluated when requested; scheduled delivery and multi-user identity/authorization are not included. Comparisons preserve the per-company evidence and do not create a composite ranking. Model performance is descriptive and is not evidence of investment suitability or future returns.
+
+
+## Autonomous deployment and durable state
+
+For a single-user local deployment, Docker Compose keeps the API, point-in-time evidence, watchlists, screeners, alerts, snapshots, outcomes and learning policy on one named persistent volume:
+
+- Start the application with docker compose up -d --build.
+- Open http://127.0.0.1:8000.
+- Run a research cycle with docker compose --profile scheduled run --rm research.
+- Schedule that command with the host scheduler (cron or Windows Task Scheduler) to keep the same named volume across runs.
+
+The GitHub Actions schedule is an execution and evidence-artifact path. GitHub-hosted runners are ephemeral; uploaded artifacts are retained for 30 days and are not automatically restored into the next scheduled run. Do not treat that workflow alone as durable stateful learning. Use the persistent-volume deployment or connect a durable state service before relying on autonomous watchlist/alert continuity.
+
+The Compose port is bound to localhost. The API has no multi-user authentication layer; do not expose it to the public internet or an untrusted network. No brokerage credentials or order execution are supported.
