@@ -16,6 +16,9 @@ class Claim:
     evidence_id: str
     confidence: float
     status: str = "supported"
+    url: str = ""
+    available_at: str = ""
+    observed_at: str | None = None
 
 
 class ClaimGraph:
@@ -27,7 +30,7 @@ class ClaimGraph:
     def add_claim(self, text: str, value: object, source: str, url: str = "", observed_at: str | None = None,
                   available_at: str = "", confidence: float = 0.5, relevance: float = 0.5) -> Claim:
         value_text = str(value)
-        evidence_text = f"{text}|{value_text}|{source}|{url}|{observed_at or ''}"
+        evidence_text = f"{text}|{value_text}|{source}|{url}|{available_at or ''}|{observed_at or ''}"
         evidence_id = sha256(evidence_text.encode()).hexdigest()
         self.evidence.add(
             kind="claim-evidence",
@@ -39,9 +42,15 @@ class ClaimGraph:
             confidence=max(0.0, min(1.0, confidence * source_weight(source))),
             relevance=relevance,
         )
-        claim_id = sha256(f"{text}|{value_text}|{source}".encode()).hexdigest()[:16]
-        claim = Claim(claim_id, text, value_text, source, evidence_id,
-                      max(0.0, min(1.0, confidence * source_weight(source))))
+        claim_id = sha256(f"{text}|{value_text}|{source}|{url}|{available_at or ''}|{observed_at or ''}".encode()).hexdigest()[:16]
+        existing = next((item for item in self.claims if item.id == claim_id), None)
+        if existing is not None:
+            return existing
+        claim = Claim(
+            claim_id, text, value_text, source, evidence_id,
+            max(0.0, min(1.0, confidence * source_weight(source))),
+            "supported", url, available_at, observed_at,
+        )
         self.claims.append(claim)
         return claim
 
@@ -50,11 +59,20 @@ class ClaimGraph:
         for claim in self.claims:
             grouped.setdefault(claim.text.strip().lower(), []).append(claim)
         reconciled=[]
-        for text, claims in grouped.items():
+        for text in sorted(grouped):
+            claims = grouped[text]
+            claims = sorted(claims, key=lambda c: (source_tier(c.source), c.source, c.id))
+            evidence_sources = [
+                {"claim_id": c.id, "source": c.source, "url": c.url,
+                 "available_at": c.available_at, "observed_at": c.observed_at,
+                 "confidence": c.confidence}
+                for c in claims
+            ]
             values={c.value for c in claims}
             if len(values) == 1:
                 reconciled.append({"claim": text, "value": claims[0].value, "status": "supported",
-                                   "claim_ids": [c.id for c in claims]})
+                                   "claim_ids": [c.id for c in claims],
+                                   "evidence_sources": evidence_sources})
                 continue
             ordered=sorted(claims, key=lambda c:(source_tier(c.source), -c.confidence))
             top=ordered[0]
@@ -62,6 +80,7 @@ class ClaimGraph:
             status="contested" if len({c.value for c in same_tier})>1 else "resolved-primary"
             reconciled.append({"claim": text, "value": top.value, "status": status,
                                "claim_ids": [c.id for c in claims],
+                               "evidence_sources": evidence_sources,
                                "alternatives": sorted(values),
                                "selected_source": top.source})
         return reconciled

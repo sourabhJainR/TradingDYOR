@@ -39,3 +39,29 @@ def test_manifest_store_verifies_and_retrieves_immutable_payload(tmp_path):
             store.record(tampered)
     finally:
         store.close()
+
+
+def test_research_manifest_serializes_datetime_values_stably():
+    from datetime import datetime, timezone
+    manifest = build_research_manifest(
+        "ABC",
+        {"price": 10.0, "price_as_of": datetime(2026, 12, 25, tzinfo=timezone.utc)},
+        {},
+        {"articles": []},
+    )
+    assert manifest["payload"]["metrics"]["price_as_of"] == "2026-12-25T00:00:00+00:00"
+
+
+def test_duplicate_and_reordered_provider_evidence_keeps_manifest_digest_stable():
+    claim = {"claim": "revenue", "value": "10", "source": "SEC",
+             "url": "https://sec.gov/a", "available_at": "2026-12-24T00:00:00Z"}
+    article = {"story_id": "story-a", "event_id": "event-a", "title": "Acme revenue",
+               "url": "https://news.example/a", "publisher_domains": ["news.example"],
+               "source_providers": ["GDELT"], "source_urls": ["https://news.example/a"]}
+    base = {"news": {"status": "completed", "evidence_count": 1,
+                     "result": {"claims": [claim]}}}
+    duplicated = {"news": {"status": "completed", "evidence_count": 4,
+                           "result": {"claims": [claim, claim, claim, claim]}}}
+    first = _sample_manifest(base, [article])
+    second = _sample_manifest(duplicated, [article, article])
+    assert first["manifest_sha256"] == second["manifest_sha256"]

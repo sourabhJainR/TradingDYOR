@@ -70,3 +70,5 @@ def test_backtest_defaults_to_market_specific_benchmark_and_reports_costs(monkey
     assert payload["benchmark"] == "^NSEI"
     assert payload["methodology"]["transaction_cost_bps_round_trip"] == 10.0
     assert payload["methodology"]["predictive_skill_claimed"] is False
+    assert len(payload["methodology"]["data_manifest"]["asset_adjusted_close_sha256"]) == 64
+    assert len(payload["methodology"]["data_manifest"]["benchmark_adjusted_close_sha256"]) == 64

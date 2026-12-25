@@ -135,9 +135,9 @@ class ProductStore:
         if unknown:
             raise ValueError(f"unsupported screener filters: {', '.join(sorted(unknown))}")
         for key, value in filters.items():
-            if key == "sector":
-                if not isinstance(value, str):
-                    raise ValueError("sector must be a string")
+            if key in {"sector", "industry"}:
+                if not isinstance(value, str) or len(value) > 80:
+                    raise ValueError(f"{key} must be a string of at most 80 characters")
             elif (isinstance(value, bool) or not isinstance(value, (int, float))
                   or not math.isfinite(float(value))):
                 raise ValueError(f"{key} must be a finite number")

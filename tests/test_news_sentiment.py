@@ -246,3 +246,30 @@ def test_sentiment_exposes_publisher_disagreement_without_overstating_confidence
     assert sentiment["status"] == "scored"
     assert sentiment["publisher_disagreement"] == "high"
     assert sentiment["publisher_tone_range"] >= 10
+
+
+def test_repeated_headline_on_different_dates_remains_distinct_developments():
+    session = _Session({"articles": [
+        {"title": "Acme announces quarterly earnings", "url": "https://a.example/first",
+         "domain": "a.example", "seendate": "20261224T120000Z", "tone": 1.0},
+        {"title": "Acme announces quarterly earnings", "url": "https://a.example/second",
+         "domain": "a.example", "seendate": "20261225T120000Z", "tone": -1.0},
+    ]})
+    result = fetch_company_news("ACME", session=session, include_google_news=False)
+    assert result["article_count"] == 2
+    assert len({row["story_id"] for row in result["articles"]}) == 2
+    assert len({row["event_id"] for row in result["articles"]}) == 2
+
+
+def test_distinct_stories_are_grouped_under_company_event_without_collapsing():
+    session = _Session({"articles": [
+        {"title": "Acme announces quarterly earnings guidance", "url": "https://a.example/one",
+         "domain": "a.example", "seendate": "20261224T120000Z", "tone": 1.0},
+        {"title": "Acme reports quarterly earnings beat", "url": "https://b.example/two",
+         "domain": "b.example", "seendate": "20261224T130000Z", "tone": -1.0},
+    ]})
+    result = fetch_company_news("ACME", session=session, include_google_news=False)
+    assert result["article_count"] == 2
+    assert len({row["story_id"] for row in result["articles"]}) == 2
+    assert len({row["event_id"] for row in result["articles"]}) == 1
+    assert result["event_groups"][0]["story_count"] == 2

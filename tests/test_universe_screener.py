@@ -178,7 +178,7 @@ def test_screener_supports_industry_profitability_and_valuation_filters():
             "industry": "Semiconductors", "sector": "Technology",
             "ps": 8.0, "ev_to_ebitda": 20.0, "profit_margin": 0.25,
             "operating_margin": 0.30, "free_cash_flow": 100.0,
-            "currency": "USD", "price_as_of": "2026-12-24T00:00:00Z",
+            "price": 10.0, "currency": "USD", "price_as_of": "2026-12-24T00:00:00Z",
             "retrieved_at": "2026-12-25T00:00:00Z",
         }
 

@@ -30,7 +30,7 @@ def test_one_page_brief_combines_company_recommendation_news_and_provenance(monk
     run = SimpleNamespace(graph=graph, decision=decision, evidence_yield=0.5,
                           duration_ms=120.0, contradictions=[])
     monkeypatch.setattr("tradingdyor.api.ResearchOrchestrator",
-                        lambda _fabric: SimpleNamespace(run=lambda _ticker, _collectors: run))
+                        lambda _fabric, **_kwargs: SimpleNamespace(run=lambda _ticker, _collectors: run))
     monkeypatch.setattr("tradingdyor.api.fetch_company_news", lambda *args, **kwargs: {
         "status": "available", "retrieved_at": "2026-10-30T12:05:00+00:00",
         "providers": [{"name": "GDELT", "status": "empty"}, {"name": "Google News RSS", "status": "available"}],
@@ -88,7 +88,7 @@ def test_one_page_brief_abstains_when_graph_has_no_fundamental_snapshot(monkeypa
         contradictions=[],
     )
     monkeypatch.setattr("tradingdyor.api.ResearchOrchestrator",
-                        lambda _fabric: SimpleNamespace(run=lambda _ticker, _collectors: run))
+                        lambda _fabric, **_kwargs: SimpleNamespace(run=lambda _ticker, _collectors: run))
     monkeypatch.setattr("tradingdyor.api.fetch_company_news", lambda *args, **kwargs: {
         "status": "unavailable", "retrieved_at": "2026-10-30T12:05:00+00:00",
         "articles": [], "sentiment": {"status": "unscored", "sample_count": 0,
@@ -156,7 +156,7 @@ def test_one_page_brief_uses_graph_news_and_tracked_event_evidence(monkeypatch, 
     run = SimpleNamespace(graph=graph, decision=decision, evidence_yield=0.5,
                           duration_ms=100.0, contradictions=[])
     monkeypatch.setattr("tradingdyor.api.ResearchOrchestrator",
-                        lambda _fabric: SimpleNamespace(run=lambda _ticker, _collectors: run))
+                        lambda _fabric, **_kwargs: SimpleNamespace(run=lambda _ticker, _collectors: run))
     monkeypatch.setattr("tradingdyor.api.fetch_company_news",
                         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("news graph must be reused")))
 

@@ -2,6 +2,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import os
 import hashlib
+import json
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from .models import SecuritySnapshot
@@ -311,11 +312,15 @@ def _persist_research_manifest(ticker: str, snapshot: dict, nodes: dict, news: d
 def _source_reliability_summary() -> dict:
     from .source_reliability import SourceReliabilityStore
     path = os.environ.get("TRADINGDYOR_SOURCE_RELIABILITY_DB", ".tradingdyor/source_reliability.sqlite")
-    store = SourceReliabilityStore(path)
     try:
-        return store.summary()
-    finally:
-        store.close()
+        store = SourceReliabilityStore(path)
+        try:
+            return store.summary()
+        finally:
+            store.close()
+    except Exception as exc:
+        return {"status": "unavailable", "sources": [], "error_type": type(exc).__name__,
+                "automatic_scoring": False}
 
 
 def _persist_graph_claim_observations(ticker: str, nodes: dict) -> dict:
@@ -503,10 +508,10 @@ def research_brief(ticker: str, timespan: str = "7d"):
             "status": decision.get("research_status", "complete"),
             "evidence_yield": run.evidence_yield,
             "duration_ms": run.duration_ms,
-            "provider_metrics": list(run.provider_metrics),
+            "provider_metrics": list(getattr(run, "provider_metrics", ()) or ()),
             "cost_measurement": {"status": "not_metered", "reason": "provider billing data is not available from current public data adapters"},
             "contradictions": run.contradictions,
-            "claim_reconciliation": run.provenance.get("reconciled", []),
+            "claim_reconciliation": (getattr(run, "provenance", {}) or {}).get("reconciled", []),
         },
         "evidence": {
             "coverage": decision.get("evidence_coverage", 0.0),
@@ -690,6 +695,15 @@ def record_advance_tax(payload: dict):
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(400, str(exc))
 
+def _price_series_digest(series) -> str | None:
+    if series is None or getattr(series, "empty", True):
+        return None
+    rows = [(index.isoformat() if hasattr(index, "isoformat") else str(index), float(value))
+            for index, value in series.dropna().items()]
+    canonical = json.dumps(rows, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 @app.get("/research/backtest/{ticker}")
 def research_backtest(
     ticker: str,
@@ -727,6 +741,12 @@ def research_backtest(
                 "transaction_cost_bps_round_trip": transaction_cost_bps,
                 "benchmark": "same entry and exit dates",
                 "predictive_skill_claimed": False,
+                "data_manifest": {
+                    "provider": "Yahoo Finance via yfinance",
+                    "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                    "asset_adjusted_close_sha256": _price_series_digest(history["Close"]),
+                    "benchmark_adjusted_close_sha256": _price_series_digest(benchmark_history["Close"]) if benchmark_history is not None and not benchmark_history.empty else None,
+                },
             },
         }
     except ValueError as exc:

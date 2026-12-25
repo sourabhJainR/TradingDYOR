@@ -71,9 +71,12 @@ def _event_type(title: str) -> str:
     return "general"
 
 
-def _story_key(title: str, url: str) -> str:
+def _story_key(title: str, url: str, published_at: str | None = None,
+               seen_at: str | None = None) -> str:
     normalized_title = re.sub(r"[^a-z0-9]+", " ", title.casefold()).strip()
-    identity = normalized_title or url.strip().casefold()
+    source_time = published_at or seen_at
+    source_day = str(source_time)[:10] if source_time else ""
+    identity = (normalized_title + "|" + source_day) if normalized_title else url.strip().casefold()
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
@@ -176,19 +179,26 @@ def _story(
     published_at: str | None = None,
     seen_at: str | None = None,
     tone: float | None = None,
+    event_entity: str = "",
 ) -> dict[str, Any] | None:
     title = title.strip()[:500]
     url = url.strip()
     if not title or not url.startswith(("https://", "http://")):
         return None
     domain = publisher_domain.strip().lower().removeprefix("www.") or _domain(url)
-    story_id = _story_key(title, url)
+    story_id = _story_key(title, url, published_at, seen_at)
     event_type = _event_type(title)
     severity, affected_metrics, thesis_impacts = _event_details(event_type)
+    source_time = published_at or seen_at
+    source_day = str(source_time)[:10] if source_time else "undated"
+    group_identity = (f"{event_entity.strip().upper()}|{event_type}|{source_day}"
+                     if event_entity and source_time else f"{event_type}|{story_id}")
+    event_id = hashlib.sha256(group_identity.encode("utf-8")).hexdigest()[:24]
     content_hash = hashlib.sha256(title.casefold().encode("utf-8")).hexdigest()
     return {
         "story_id": story_id,
-        "event_id": hashlib.sha256(f"{event_type}|{story_id}".encode("utf-8")).hexdigest()[:24],
+        "event_id": event_id,
+        "event_entity": event_entity.strip().upper() or None,
         "title": title,
         "url": url,
         "publisher": publisher.strip() or domain,
@@ -238,6 +248,7 @@ def _merge_story(grouped: dict[str, dict[str, Any]], article: dict[str, Any]) ->
 
 def _fetch_gdelt(
     query: str, timespan: str, limit: int, timeout: float, session: Any,
+    event_entity: str = "",
 ) -> dict[str, Any]:
     try:
         response = session.get(
@@ -266,7 +277,7 @@ def _fetch_gdelt(
             article = _story(
                 title=title, url=url, publisher=domain, publisher_domain=domain,
                 provider="GDELT", seen_at=_parse_seen_at(raw.get("seendate")),
-                tone=_number(raw.get("tone")),
+                tone=_number(raw.get("tone")), event_entity=event_entity,
             )
             if article:
                 articles.append(article)
@@ -277,6 +288,7 @@ def _fetch_gdelt(
 
 def _fetch_google_news(
     query: str, market: str, limit: int, timeout: float, session: Any,
+    event_entity: str = "",
 ) -> dict[str, Any]:
     locale = {"US": ("US", "US:en", "en-US"), "INDIA": ("IN", "IN:en", "en-IN")}[market]
     try:
@@ -307,6 +319,7 @@ def _fetch_google_news(
                 publisher_domain=_domain(source_url) or _domain(url),
                 provider="Google News RSS",
                 published_at=_parse_published_at(item.findtext("pubDate")),
+                event_entity=event_entity,
             )
             if article:
                 articles.append(article)
@@ -350,11 +363,11 @@ def fetch_company_news(
         futures = {}
         if include_gdelt:
             futures["GDELT"] = pool.submit(
-                _fetch_gdelt, query, timespan, bounded_limit, bounded_timeout, session,
+                _fetch_gdelt, query, timespan, bounded_limit, bounded_timeout, session, symbol,
             )
         if include_google_news:
             futures["Google News RSS"] = pool.submit(
-                _fetch_google_news, query, market, bounded_limit, bounded_timeout, rss_session,
+                _fetch_google_news, query, market, bounded_limit, bounded_timeout, rss_session, symbol,
             )
         provider_results = {name: future.result() for name, future in futures.items()}
 
@@ -364,7 +377,7 @@ def fetch_company_news(
             _merge_story(grouped, article)
     articles = sorted(
         grouped.values(),
-        key=lambda item: item.get("seen_at") or item.get("publish_time") or "",
+        key=lambda item: (item.get("seen_at") or item.get("publish_time") or "", item.get("story_id") or ""),
         reverse=True,
     )[:bounded_limit]
     for article in articles:
@@ -382,8 +395,27 @@ def fetch_company_news(
     else:
         status = "empty"
 
+    event_groups: dict[str, list[dict[str, Any]]] = {}
+    for article in articles:
+        event_groups.setdefault(str(article.get("event_id") or article["story_id"]), []).append(article)
+    grouped_events = [
+        {
+            "event_id": event_id,
+            "event_entity": rows[0].get("event_entity"),
+            "event_type": rows[0].get("event_type"),
+            "severity": rows[0].get("severity"),
+            "story_count": len(rows),
+            "story_ids": sorted({str(row.get("story_id")) for row in rows}),
+            "publisher_domains": sorted({domain for row in rows for domain in row.get("publisher_domains", [])}),
+            "affected_metrics": sorted({metric for row in rows for metric in row.get("affected_metrics", [])}),
+            "thesis_impacts": sorted({impact for row in rows for impact in row.get("thesis_impacts", [])}),
+        }
+        for event_id, rows in sorted(event_groups.items())
+    ]
+
     return {
         "status": status,
+        "event_groups": grouped_events,
         "providers": [
             {"name": name, "status": result["status"], "error_type": result["error"]}
             for name, result in provider_results.items()

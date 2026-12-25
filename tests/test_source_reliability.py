@@ -56,3 +56,21 @@ def test_source_reliability_uses_registrable_domains_not_subdomains(tmp_path):
         assert row["source_domain"] == "publisher.co.uk"
     finally:
         store.close()
+
+
+def test_source_reliability_only_marks_thirty_resolved_claims_calibrated(tmp_path):
+    store = SourceReliabilityStore(tmp_path / "source.sqlite")
+    try:
+        for index in range(30):
+            store.record(
+                claim_id=f"calibration-{index}",
+                source_url=f"https://publisher.example/claim/{index}",
+                outcome="supported" if index < 25 else "contradicted",
+                reviewer="reviewer",
+            )
+        row = store.summary()["sources"][0]
+        assert row["status"] == "calibrated"
+        assert row["resolved_claims"] == 30
+        assert row["uses_for_automatic_scoring"] is False
+    finally:
+        store.close()

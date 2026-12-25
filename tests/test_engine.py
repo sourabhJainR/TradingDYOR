@@ -43,3 +43,4 @@ def test_missing_or_stale_price_timestamp_forces_hold():
     result = decide(snapshot, evidence_coverage=0.95)
     assert result.action == "HOLD"
     assert any("stale" in reason.lower() for reason in result.key_reasons)
+    assert result.confidence <= 0.20

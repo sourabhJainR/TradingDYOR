@@ -1,11 +1,25 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import hashlib
 import json
 from pathlib import Path
 import sqlite3
 from typing import Any
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, float):
+        return value if value == value and abs(value) != float("inf") else None
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    return str(value)
 
 
 def build_research_manifest(ticker: str, snapshot: dict[str, Any],
@@ -16,9 +30,9 @@ def build_research_manifest(ticker: str, snapshot: dict[str, Any],
         "pe", "ps", "ev_to_ebitda", "revenue_growth", "earnings_growth",
         "roe", "profit_margin", "operating_margin", "debt_to_equity",
         "free_cash_flow", "momentum_12m", "volatility_90d", "sector", "industry",
-        "price_as_of",
+        "price_as_of", "retrieved_at",
     )
-    metrics = {key: snapshot.get(key) for key in metric_keys if snapshot.get(key) is not None}
+    metrics = {key: _json_safe(snapshot.get(key)) for key in metric_keys if snapshot.get(key) is not None}
     claims = []
     provider_states = []
     for node_name, node in sorted(nodes.items()):
@@ -27,7 +41,6 @@ def build_research_manifest(ticker: str, snapshot: dict[str, Any],
         provider_states.append({
             "node": node_name,
             "status": node.get("status"),
-            "evidence_count": int(node.get("evidence_count") or 0),
         })
         result = node.get("result")
         raw_claims = result.get("claims", []) if isinstance(result, dict) else []
@@ -39,35 +52,51 @@ def build_research_manifest(ticker: str, snapshot: dict[str, Any],
                 "value": str(claim.get("value") or ""),
                 "source": str(claim.get("source") or ""),
                 "url": str(claim.get("url") or ""),
-                "available_at": claim.get("available_at"),
-                "published_at": claim.get("published_at"),
-                "observed_at": claim.get("observed_at"),
+                "available_at": _json_safe(claim.get("available_at")),
+                "published_at": _json_safe(claim.get("published_at")),
+                "observed_at": _json_safe(claim.get("observed_at")),
                 "content_digest": claim.get("content_digest"),
                 "extraction_version": claim.get("extraction_version"),
             })
+    unique_claims = {json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False): row for row in claims}
+    claims = list(unique_claims.values())
     claims.sort(key=lambda row: (
         row["claim"], row["value"], row["source"], row["url"],
         str(row["available_at"]), str(row["published_at"]), str(row["observed_at"]),
     ))
-    articles = []
+    articles_by_story: dict[str, dict[str, Any]] = {}
     for article in news.get("articles", []) if isinstance(news, dict) else []:
         if not isinstance(article, dict):
             continue
-        articles.append({
-            "story_id": article.get("story_id"),
-            "title": article.get("title"),
-            "url": article.get("url"),
-            "publisher": article.get("publisher"),
-            "published_at": article.get("published_at") or article.get("publish_time"),
-            "observed_at": article.get("observed_at") or article.get("seen_at"),
-            "content_hash": article.get("content_hash"),
-            "extraction_version": article.get("extraction_version"),
+        story_id = str(article.get("story_id") or article.get("url") or article.get("title") or "")
+        row = {
+            "story_id": story_id,
+            "event_id": article.get("event_id"),
             "event_type": article.get("event_type"),
-        })
-    articles.sort(key=lambda row: (str(row["story_id"]), str(row["url"]), str(row["title"])))
+            "title": article.get("title"),
+            "published_at": _json_safe(article.get("published_at") or article.get("publish_time")),
+            "observed_at": _json_safe(article.get("observed_at") or article.get("seen_at")),
+            "content_hash": article.get("content_hash"),
+            "source_providers": sorted(set(article.get("source_providers") or [])),
+            "publisher_domains": sorted(set(article.get("publisher_domains") or [])),
+            "source_urls": sorted(set(article.get("source_urls", [article.get("url")]) or [])),
+            "retrieved_at": _json_safe(article.get("retrieved_at")),
+            "extraction_version": article.get("extraction_version"),
+        }
+        current = articles_by_story.get(story_id)
+        if current is None:
+            articles_by_story[story_id] = row
+        else:
+            for key in ("source_providers", "publisher_domains", "source_urls"):
+                current[key] = sorted(set(current.get(key, [])) | set(row.get(key, [])))
+            for key in ("title", "event_id", "event_type", "published_at", "observed_at", "content_hash", "retrieved_at", "extraction_version"):
+                candidates = [value for value in (current.get(key), row.get(key)) if value is not None]
+                current[key] = min(candidates, key=str) if candidates else None
+    articles = sorted(articles_by_story.values(), key=lambda row: (str(row["story_id"]), str(row["event_id"])))
     payload = {
         "schema_version": 1,
         "ticker": ticker.strip().upper(),
+        "market_data_provider": "Yahoo Finance via yfinance",
         "metrics": metrics,
         "provider_states": provider_states,
         "claims": claims,

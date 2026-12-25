@@ -30,6 +30,8 @@ def decide(s: SecuritySnapshot, evidence_coverage: float | None = None, provenan
     price_time = s.price_as_of
     price_age_days = ((datetime.now(timezone.utc) - (price_time.replace(tzinfo=timezone.utc) if price_time and price_time.tzinfo is None else price_time.astimezone(timezone.utc))).total_seconds() / 86400.0) if price_time else None
     stale_price = s.price is None or price_age_days is None or price_age_days > 7.0 or price_age_days < -0.02
+    if high_conflict or stale_price:
+        confidence = min(confidence, 0.20)
     if coverage < 0.40 or high_conflict or stale_price:
         action="HOLD"
     elif score >= 0.25:
