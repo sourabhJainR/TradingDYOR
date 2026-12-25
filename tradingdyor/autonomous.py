@@ -238,7 +238,7 @@ def run_cycle(
         alert_delivery = outbox.deliver_due()
     finally:
         outbox.close()
-    if watchlist_errors or alert_results["unavailable"] or alert_delivery["status"] == "partial":
+    if watchlist_errors or alert_results["unavailable"] or alert_delivery["status"] in {"partial", "rejected"}:
         statuses.append("partial")
     overall = "unavailable" if not statuses or all(x == "unavailable" for x in statuses) else (
         "available" if all(x == "available" for x in statuses) else "partial"
