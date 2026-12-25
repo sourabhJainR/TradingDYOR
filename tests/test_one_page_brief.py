@@ -30,7 +30,7 @@ def test_one_page_brief_combines_company_recommendation_news_and_provenance(monk
     run = SimpleNamespace(graph=graph, decision=decision, evidence_yield=0.5,
                           duration_ms=120.0, contradictions=[])
     monkeypatch.setattr("tradingdyor.api.ResearchOrchestrator",
-                        lambda _fabric: SimpleNamespace(run=lambda _ticker, _collectors: run))
+                        lambda _fabric, **_kwargs: SimpleNamespace(run=lambda _ticker, _collectors: run))
     monkeypatch.setattr("tradingdyor.api.fetch_company_news", lambda *args, **kwargs: {
         "status": "available", "retrieved_at": "2026-10-30T12:05:00+00:00",
         "providers": [{"name": "GDELT", "status": "empty"}, {"name": "Google News RSS", "status": "available"}],
@@ -88,7 +88,7 @@ def test_one_page_brief_abstains_when_graph_has_no_fundamental_snapshot(monkeypa
         contradictions=[],
     )
     monkeypatch.setattr("tradingdyor.api.ResearchOrchestrator",
-                        lambda _fabric: SimpleNamespace(run=lambda _ticker, _collectors: run))
+                        lambda _fabric, **_kwargs: SimpleNamespace(run=lambda _ticker, _collectors: run))
     monkeypatch.setattr("tradingdyor.api.fetch_company_news", lambda *args, **kwargs: {
         "status": "unavailable", "retrieved_at": "2026-10-30T12:05:00+00:00",
         "articles": [], "sentiment": {"status": "unscored", "sample_count": 0,
@@ -156,7 +156,7 @@ def test_one_page_brief_uses_graph_news_and_tracked_event_evidence(monkeypatch, 
     run = SimpleNamespace(graph=graph, decision=decision, evidence_yield=0.5,
                           duration_ms=100.0, contradictions=[])
     monkeypatch.setattr("tradingdyor.api.ResearchOrchestrator",
-                        lambda _fabric: SimpleNamespace(run=lambda _ticker, _collectors: run))
+                        lambda _fabric, **_kwargs: SimpleNamespace(run=lambda _ticker, _collectors: run))
     monkeypatch.setattr("tradingdyor.api.fetch_company_news",
                         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("news graph must be reused")))
 
@@ -242,6 +242,8 @@ def test_event_api_reports_corrupt_history_and_refuses_overwrite(monkeypatch, tm
 
 def test_one_page_brief_passes_requested_news_window_to_graph_collector(monkeypatch, tmp_path):
     monkeypatch.setenv("TRADINGDYOR_PIT_DB", str(tmp_path / "timespan.sqlite"))
+    monkeypatch.setenv("TRADINGDYOR_RESEARCH_MANIFEST_DB", str(tmp_path / "manifest.sqlite"))
+    monkeypatch.setenv("TRADINGDYOR_SOURCE_RELIABILITY_DB", str(tmp_path / "reliability.sqlite"))
     seen = {}
 
     def fake_news(ticker, *, timespan, market):
@@ -261,10 +263,11 @@ def test_one_page_brief_passes_requested_news_window_to_graph_collector(monkeypa
                 "status": "empty", "news": news_result,
             }}}},
             decision=None, evidence_yield=0.0, duration_ms=1.0, contradictions=[],
+            provenance={"reconciled": []}, provider_metrics=(),
         )
 
     monkeypatch.setattr("tradingdyor.api.ResearchOrchestrator",
-                        lambda _fabric: SimpleNamespace(run=fake_run))
+                        lambda _fabric, **_kwargs: SimpleNamespace(run=fake_run))
     response = TestClient(app).get("/research/brief/ABC?timespan=30d")
     assert response.status_code == 200
     assert seen == {"ticker": "ABC", "timespan": "30d", "market": "US"}

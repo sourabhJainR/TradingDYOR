@@ -126,7 +126,8 @@ class ProductStore:
             raise ValueError("market must be US or INDIA")
         if not isinstance(filters, dict):
             raise ValueError("filters must be an object")
-        allowed = {"sector", "min_market_cap", "max_pe", "min_revenue_growth",
+        allowed = {"sector", "industry", "min_market_cap", "max_pe", "max_ps", "max_ev_to_ebitda",
+                   "min_profit_margin", "min_operating_margin", "min_free_cash_flow", "min_revenue_growth",
                    "min_earnings_growth", "min_roe", "max_debt_to_equity",
                    "min_momentum_12m", "max_volatility_90d", "min_dividend_yield",
                    "min_average_volume"}
@@ -134,9 +135,9 @@ class ProductStore:
         if unknown:
             raise ValueError(f"unsupported screener filters: {', '.join(sorted(unknown))}")
         for key, value in filters.items():
-            if key == "sector":
-                if not isinstance(value, str):
-                    raise ValueError("sector must be a string")
+            if key in {"sector", "industry"}:
+                if not isinstance(value, str) or len(value) > 80:
+                    raise ValueError(f"{key} must be a string of at most 80 characters")
             elif (isinstance(value, bool) or not isinstance(value, (int, float))
                   or not math.isfinite(float(value))):
                 raise ValueError(f"{key} must be a finite number")

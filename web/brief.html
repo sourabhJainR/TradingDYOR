@@ -24,6 +24,12 @@
  <label class="filter"><span class="small">Exchange</span><select id="screenExchange"><option value="">All supported</option><option value="NASDAQ">NASDAQ</option><option value="NYSE">NYSE</option><option value="NYSE_AMERICAN">NYSE American</option><option value="NSE">NSE</option></select></label>
  <label class="filter"><span class="small">Min market cap (currency units)</span><input id="screenMinCap" type="number" min="0" placeholder="Any"></label>
  <label class="filter"><span class="small">Max P/E</span><input id="screenMaxPe" type="number" min="0" step="0.1" placeholder="Any"></label>
+ <label class="filter"><span class="small">Max P/S</span><input id="screenMaxPs" type="number" min="0" step="0.1" placeholder="Any"></label>
+ <label class="filter"><span class="small">Max EV/EBITDA</span><input id="screenMaxEvEbitda" type="number" min="0" step="0.1" placeholder="Any"></label>
+ <label class="filter"><span class="small">Min profit margin (decimal)</span><input id="screenMinProfitMargin" type="number" step="0.01" placeholder="Any"></label>
+ <label class="filter"><span class="small">Min operating margin (decimal)</span><input id="screenMinOperatingMargin" type="number" step="0.01" placeholder="Any"></label>
+ <label class="filter"><span class="small">Min free cash flow (currency)</span><input id="screenMinFcf" type="number" placeholder="Any"></label>
+ <label class="filter"><span class="small">Industry contains</span><input id="screenIndustry" type="text" placeholder="Any"></label>
  <label class="filter"><span class="small">Min revenue growth (e.g. 0.10)</span><input id="screenMinGrowth" type="number" step="0.01" placeholder="Any"></label>
  <label class="filter"><span class="small">Min ROE (e.g. 0.15)</span><input id="screenMinRoe" type="number" step="0.01" placeholder="Any"></label>
  <label class="filter"><span class="small">Max debt/equity</span><input id="screenMaxDebt" type="number" min="0" step="0.1" placeholder="Any"></label>
@@ -43,10 +49,26 @@
 <section class="grid">
 <div class="card"><h2>Research model signal</h2><div class="small">Model-generated signal only; not an independent investment assessment.</div><div id="thesis"></div><div class="small" id="score" style="margin-top:8px"></div><h2 style="margin-top:16px">Key reasons</h2><div id="reasons" class="rows"></div></div>
 <div class="card"><h2>Key fundamentals</h2><div id="fundamentals" class="rows"></div></div>
-<div class="card"><h2>News sentiment</h2><div id="sentiment" class="score">Unscored</div><div id="sentimentMeta" class="small"></div><div id="newsRows" class="rows" style="margin-top:12px"></div></div>
-<div class="card"><h2>Company events</h2><div id="events" class="rows"></div></div>
+<div class="card"><h2>News sentiment</h2><div id="sentiment" class="score">Unscored</div><div id="sentimentMeta" class="small"></div><h3>Grouped event view</h3><div id="eventGroupsRows" class="rows"></div><h3>Individual source stories</h3><div id="newsRows" class="rows" style="margin-top:12px"></div></div>
+<div class="card"><h2>Company events</h2><div id="events" class="rows"></div><h3>Regulatory filing sources</h3><div id="filingRows" class="rows"></div></div>
 <div class="card"><h2>Risks and invalidation</h2><div id="risks" class="rows"></div></div>
 <div class="card wide"><h2>Data freshness and provenance</h2><div id="sources" class="rows"></div></div>
+<div class="card wide"><h2>Claim reconciliation</h2><p class="small">Conflicting same-tier claims remain contested and force the model signal to HOLD.</p><div id="claimReconciliationRows" class="rows"></div></div>
+<div class="card wide"><h2>Source reliability (human-reviewed)</h2><p class="small">Only independently reviewed claim outcomes count. Small samples remain provisional and never change recommendations automatically.</p><div id="sourceReliabilityRows" class="rows"></div><div class="filters" style="margin-top:10px"><input id="reviewClaimId" placeholder="Claim ID"><input id="reviewSourceUrl" placeholder="HTTPS article or filing URL"><select id="reviewOutcome"><option value="supported">Supported</option><option value="contradicted">Contradicted</option><option value="unresolved">Unresolved</option></select><input id="reviewerName" placeholder="Reviewer"><input id="reviewNote" placeholder="Review note"><button id="saveSourceReview">Save source review</button></div><div id="sourceReviewStatus" class="small"></div></div>
+<div class="card wide"><h2>Independent investment assessment</h2><p class="small">Separate from the research-model signal and model-performance metrics. Requires two independently verified publisher sources.</p><div class="filters">
+<label class="filter"><span class="small">Horizon (months)</span><input id="ivHorizon" type="number" min="1" max="60" value="12"></label>
+<label class="filter"><span class="small">Bear fair value</span><input id="ivBear" type="number" min="0" step="0.01"></label>
+<label class="filter"><span class="small">Base fair value</span><input id="ivBase" type="number" min="0" step="0.01"></label>
+<label class="filter"><span class="small">Bull fair value</span><input id="ivBull" type="number" min="0" step="0.01"></label>
+<label class="filter"><span class="small">Source URL 1</span><input id="ivSource1" type="url" placeholder="https://..."></label>
+<label class="filter"><span class="small">Source URL 2</span><input id="ivSource2" type="url" placeholder="https://..."></label>
+<label class="filter"><span class="small">Risks (comma separated)</span><input id="ivRisks" type="text"></label>
+<label class="filter"><span class="small">Catalysts (comma separated)</span><input id="ivCatalysts" type="text"></label>
+<label class="filter"><span class="small">Thesis invalidation (comma separated)</span><input id="ivInvalidation" type="text"></label>
+<label class="filter"><span class="small">Bear assumptions</span><input id="ivBearAssumptions" type="text"></label>
+<label class="filter"><span class="small">Base assumptions</span><input id="ivBaseAssumptions" type="text"></label>
+<label class="filter"><span class="small">Bull assumptions</span><input id="ivBullAssumptions" type="text"></label>
+<button id="runInvestmentAssessment" type="button">Assess investment scenarios</button></div><pre id="investmentAssessmentResult" class="small"></pre></div>
 </section>
 <div class="small" style="margin:14px 0">Research decision support only. Not personalized financial advice and not an instruction to trade. Missing, stale or thin evidence is shown as such.</div>
 </main>
@@ -66,7 +88,8 @@ async function runScreener(reset=true){
  const params=new URLSearchParams({market,offset:String(screenOffset),limit:"12",timeout_seconds:"12"});
  if(exchange)params.set("exchange",exchange);
  const sector=$("screenSector").value.trim();if(sector)params.set("sector",sector);
- const filters=[["min_market_cap","screenMinCap"],["max_pe","screenMaxPe"],["min_revenue_growth","screenMinGrowth"],["min_roe","screenMinRoe"],["max_debt_to_equity","screenMaxDebt"],["min_earnings_growth","screenMinEarnings"],["min_momentum_12m","screenMinMomentum"],["max_volatility_90d","screenMaxVolatility"],["min_dividend_yield","screenMinDividend"],["min_average_volume","screenMinVolume"]];
+ const industry=$("screenIndustry").value.trim();if(industry)params.set("industry",industry);
+ const filters=[["min_market_cap","screenMinCap"],["max_pe","screenMaxPe"],["max_ps","screenMaxPs"],["max_ev_to_ebitda","screenMaxEvEbitda"],["min_profit_margin","screenMinProfitMargin"],["min_operating_margin","screenMinOperatingMargin"],["min_free_cash_flow","screenMinFcf"],["min_revenue_growth","screenMinGrowth"],["min_roe","screenMinRoe"],["max_debt_to_equity","screenMaxDebt"],["min_earnings_growth","screenMinEarnings"],["min_momentum_12m","screenMinMomentum"],["max_volatility_90d","screenMaxVolatility"],["min_dividend_yield","screenMinDividend"],["min_average_volume","screenMinVolume"]];
  for(const [name,id] of filters){const value=numericFilter(id);if(value!==null&&!Number.isNaN(value))params.set(name,String(value))}
  $("screenStatus").textContent="Loading exchange universe and bounded company snapshots...";
  $("screenRows").innerHTML="";$("screenNext").hidden=true;
@@ -79,7 +102,7 @@ async function runScreener(reset=true){
   $("screenExcluded").textContent=excluded.length+" excluded or unavailable; "+(data.timed_out||0)+" timed out; "+(data.capacity_limited||0)+" not started.";
   list("screenRows",rows,x=>{
    const s=x.snapshot||{},fmt=(v,p="")=>v==null?"Unavailable":p==="pct"?(Number(v)*100).toFixed(1)+"%":Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
-   screenCandidates.set(x.ticker,x);const checked=selectedCandidates.has(x.ticker)?" checked":"";return '<div class="candidate"><div><label><input class="compareCandidate" type="checkbox" data-ticker="'+esc(x.ticker)+'"'+checked+'> Compare</label><div><strong>'+esc(x.ticker)+'</strong></div><div class="small">'+esc(x.name)+'</div><a href="/brief/'+encodeURIComponent(x.ticker)+'">Open brief</a></div><div class="small">Price '+fmt(s.price)+' '+esc(s.currency||"")+'<br>Market cap '+fmt(s.market_cap)+'</div><div class="small">P/E '+fmt(s.pe)+'<br>Revenue growth '+fmt(s.revenue_growth,"pct")+'<br>ROE '+fmt(s.roe,"pct")+'</div><div class="small">Debt/equity '+fmt(s.debt_to_equity)+'<br>Momentum '+fmt(s.momentum_12m,"pct")+'<br>Volatility '+fmt(s.volatility_90d,"pct")+'</div></div>';
+   screenCandidates.set(x.ticker,x);const checked=selectedCandidates.has(x.ticker)?" checked":"";return '<div class="candidate"><div><label><input class="compareCandidate" type="checkbox" data-ticker="'+esc(x.ticker)+'"'+checked+'> Compare</label><div><strong>'+esc(x.ticker)+'</strong></div><div class="small">'+esc(x.name)+' · '+esc(s.industry||"Industry unavailable")+'</div><a href="/brief/'+encodeURIComponent(x.ticker)+'">Open brief</a></div><div class="small">Price '+fmt(s.price)+' '+esc(s.currency||"")+'<br>Market cap '+fmt(s.market_cap)+' '+esc(s.currency||"")+'<br>Avg volume '+fmt(s.average_volume)+'</div><div class="small">P/E '+fmt(s.pe)+' · P/S '+fmt(s.ps)+'<br>EV/EBITDA '+fmt(s.ev_to_ebitda)+'<br>Revenue growth '+fmt(s.revenue_growth,"pct")+'<br>Profit margin '+fmt(s.profit_margin,"pct")+'</div><div class="small">ROE '+fmt(s.roe,"pct")+' · Operating margin '+fmt(s.operating_margin,"pct")+'<br>Debt/equity '+fmt(s.debt_to_equity)+'<br>Free cash flow '+fmt(s.free_cash_flow)+' '+esc(s.currency||"")+'<br>Momentum '+fmt(s.momentum_12m,"pct")+' · Volatility '+fmt(s.volatility_90d,"pct")+'</div></div>';
   });
   if(!rows.length)$("screenRows").innerHTML='<div class="small">No candidates met the selected filters on this page. Review excluded metrics or move to the next page.</div>';
   screenOffset=data.next_offset||screenOffset;
@@ -105,15 +128,24 @@ async function load(){
   list("reasons",r.key_reasons,x=>esc(x));
   const f=d.fundamentals||{};
   list("fundamentals",[
-   {name:"P/E",value:f.pe,format:"multiple"},
-   {name:"Revenue growth",value:f.revenue_growth,format:"percent"},
-   {name:"ROE",value:f.roe,format:"percent"},
-   {name:"Debt / equity",value:f.debt_to_equity,format:"multiple"},
-   {name:"12-month momentum",value:f.momentum_12m,format:"percent"},
-   {name:"90-day volatility",value:f.volatility_90d,format:"percent"}
-  ],x=>'<div class="row"><strong>'+esc(x.name)+'</strong><span>'+ (x.value==null?"Unavailable":x.format==="percent"?(Number(x.value)*100).toFixed(1)+"%":Number(x.value).toFixed(2)) +'</span></div>');
+   {name:"P/E",key:"pe",value:f.pe,format:"multiple"},
+   {name:"P/S",key:"ps",value:f.ps,format:"multiple"},
+   {name:"EV / EBITDA",key:"ev_to_ebitda",value:f.ev_to_ebitda,format:"multiple"},
+   {name:"Revenue growth",key:"revenue_growth",value:f.revenue_growth,format:"percent"},
+   {name:"Earnings growth",key:"earnings_growth",value:f.earnings_growth,format:"percent"},
+   {name:"Profit margin",key:"profit_margin",value:f.profit_margin,format:"percent"},
+   {name:"Operating margin",key:"operating_margin",value:f.operating_margin,format:"percent"},
+   {name:"ROE",key:"roe",value:f.roe,format:"percent"},
+   {name:"Debt / equity",key:"debt_to_equity",value:f.debt_to_equity,format:"multiple"},
+   {name:"Free cash flow",key:"free_cash_flow",value:f.free_cash_flow,format:"currency"},
+   {name:"Average volume",key:"average_volume",value:f.average_volume,format:"number"},
+   {name:"12-month momentum",key:"momentum_12m",value:f.momentum_12m,format:"percent"},
+   {name:"90-day volatility",key:"volatility_90d",value:f.volatility_90d,format:"percent"},
+   {name:"Dividend yield",key:"dividend_yield",value:f.dividend_yield,format:"percent"}
+  ],x=>{const p=d.metric_provenance?.[x.key]||{};const value=x.value==null?"Unavailable":x.format==="percent"?(Number(x.value)*100).toFixed(1)+"%":x.format==="currency"?Number(x.value).toLocaleString()+" "+esc(f.currency||"") :Number(x.value).toLocaleString(undefined,{maximumFractionDigits:2});return '<div class="row"><strong>'+esc(x.name)+'</strong><span>'+value+'</span></div><div class="small">'+esc(p.provider||"Source unavailable")+' · as of '+time(p.as_of)+' · retrieved '+time(p.retrieved_at)+' · '+esc(p.unit||"unit unavailable")+'</div>'});
   $("sentiment").textContent=s.status==="scored"?Number(s.score).toFixed(2):"Unscored";
   $("sentimentMeta").textContent=(s.method||"No sentiment method")+". Sample "+(s.sample_count||0)+" articles across "+(s.publisher_count||0)+" publishers. Confidence "+Math.round(Number(s.confidence||0)*100)+"%. "+(s.reason||"")+" Sentiment is contextual and does not override fundamentals.";
+  list("eventGroupsRows",n.event_groups||[],x=>'<div class="row"><strong>'+esc(x.event_type)+' · '+esc(x.severity)+'</strong><span class="pill">'+esc(x.story_count)+' stories</span></div><div class="small">Event '+esc(x.event_id)+' · '+esc((x.publisher_domains||[]).join(", "))+' · affected metrics '+esc((x.affected_metrics||[]).join(", "))+'</div>');
   list("newsRows",n.articles||[],x=>{const sourceTime=x.publish_time?"Published "+time(x.publish_time):x.seen_at?"Seen "+time(x.seen_at):"Source time unavailable";return '<div class="row"><strong>'+esc(x.event_type)+'</strong><span class="small">'+sourceTime+'</span></div><a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">'+esc(x.title)+'</a><div class="small">'+esc(x.publisher)+' · '+esc((x.source_providers||[]).join(", "))+' · tone '+(x.tone==null?"unavailable":Number(x.tone).toFixed(2))+'</div>'});
   const ev=d.events||{},fil=ev.filings||{},earn=ev.earnings||{},ins=ev.insiders||{},ca=ev.corporate_actions||{};
   const tracked=(ev.tracked||[]).map(x=>({
@@ -133,12 +165,34 @@ async function load(){
    {name:"Upcoming event pressure",value:ev.event_pressure==null?"Unknown":Number(ev.event_pressure).toFixed(2),status:ev.event_status||"unknown"},
    ...tracked
   ],x=>'<strong>'+esc(x.name)+'</strong><div class="small">'+esc(x.value)+' · '+esc(x.status)+'</div>'+(x.metrics?'<div class="small">Affected metrics: '+esc(x.metrics)+'</div>':'')+(x.impacts?'<div class="small">Thesis impact: '+esc(x.impacts)+'</div>':'')+(x.source?'<div class="small">Source: '+esc(x.source)+'</div>':''));
+  list("filingRows",fil.filings||[],x=>'<div class="row"><strong>'+esc(x.form||"Filing")+' · '+esc(x.filed||"Date unavailable")+'</strong><a href="'+esc(x.url||"#")+'" target="_blank" rel="noopener noreferrer">Open filing</a></div><div class="small">'+esc(x.document||"Primary document unavailable")+'</div>');
   list("risks",[...(r.risks||[]).map(x=>({kind:"Risk",text:x})),...(r.invalidation||[]).map(x=>({kind:"Invalidation",text:x}))],x=>'<strong>'+esc(x.kind)+'</strong><div>'+esc(x.text)+'</div>');
   list("sources",d.evidence?.sources||[],x=>'<div class="row"><strong>'+esc(x.name)+'</strong><span class="pill">'+esc(x.status)+'</span></div><div class="small">Retrieved '+time(x.retrieved_at)+' · as of '+time(x.as_of)+'</div>');
-  $("status").textContent="Research: "+esc(d.research?.status||"unknown")+". Brief refreshed "+new Date().toLocaleString()+". News provider: "+esc(n.status||"unknown")+".";
+  list("claimReconciliationRows",d.research?.claim_reconciliation||[],x=>'<div class="row"><strong>'+esc(x.claim)+'</strong><span class="pill">'+esc(x.status)+'</span></div><div class="small">Value: '+esc(x.value)+' · Alternatives: '+esc((x.alternatives||[]).join(", "))+' · Claim IDs: '+esc((x.claim_ids||[]).join(", "))+'</div>'+((x.evidence_sources||[]).map(source=>'<div class="small">'+esc(source.source)+' · '+time(source.available_at)+' · <a href="'+esc(source.url||"#")+'" target="_blank" rel="noopener noreferrer">Source</a></div>').join("")));
+  list("sourceReliabilityRows",d.evidence?.source_reliability?.sources||[],x=>'<div class="row"><strong>'+esc(x.source_domain)+'</strong><span class="pill">'+esc(x.status)+'</span></div><div class="small">'+esc(x.resolved_claims)+' resolved claims · support rate '+(x.observed_support_rate==null?'not available':(x.observed_support_rate*100).toFixed(1)+'%')+' · 95% interval '+(x.wilson_95_interval?.[0]==null?'not available':(x.wilson_95_interval[0]*100).toFixed(1)+'–'+(x.wilson_95_interval[1]*100).toFixed(1)+'%')+'</div>');
+  $("runInvestmentAssessment").dataset.ticker=d.ticker;
+  $("runInvestmentAssessment").dataset.price=c.price??"";
+  $("runInvestmentAssessment").dataset.currency=c.currency||"";
+  $("runInvestmentAssessment").dataset.priceAsOf=c.price_as_of||"";
+  $("runInvestmentAssessment").dataset.coverage=d.evidence?.coverage??0;
+  const manifestHash=d.data_manifest?.manifest_sha256;
+  $("status").innerHTML="Research: "+esc(d.research?.status||"unknown")+". Brief refreshed "+new Date().toLocaleString()+". News provider: "+esc(n.status||"unknown")+". "+(manifestHash?('Data manifest <a href="/research/manifests/'+encodeURIComponent(manifestHash)+'" target="_blank" rel="noopener noreferrer">'+esc(manifestHash.slice(0,16))+'</a>'):"Data manifest unavailable.");
  }catch(e){$("status").innerHTML='<span class="error">'+esc(e.message)+'</span>'}
 }
-const path=decodeURIComponent(location.pathname.split("/").pop()||"");$("ticker").value=path==="brief"?"NVDA":path;
+
+$("saveSourceReview").onclick=async()=>{
+ const payload={claim_id:$("reviewClaimId").value.trim(),source_url:$("reviewSourceUrl").value.trim(),outcome:$("reviewOutcome").value,reviewer:$("reviewerName").value.trim(),note:$("reviewNote").value.trim()};
+ try{const response=await fetch("/research/source-reliability/adjudications",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Error(data.detail||"Review could not be saved");$("sourceReviewStatus").textContent=data.recorded?"Source review saved.":"This source/claim review already exists.";load()}catch(error){$("sourceReviewStatus").textContent=error.message}
+};
+$("runInvestmentAssessment").onclick=async()=>{
+ const split=id=>$(id).value.split(",").map(x=>x.trim()).filter(Boolean);
+ const assumptions=id=>split(id);
+ const value=id=>$(id).value===""?null:Number($(id).value);
+ const button=$("runInvestmentAssessment"),ticker=button.dataset.ticker;
+ const payload={ticker,current_price:Number(button.dataset.price),currency:button.dataset.currency,evidence_coverage:Number(button.dataset.coverage),price_as_of:button.dataset.priceAsOf,horizon_months:Number($("ivHorizon").value),valuation:{cases:{bear:{fair_value:value("ivBear"),assumptions:assumptions("ivBearAssumptions")},base:{fair_value:value("ivBase"),assumptions:assumptions("ivBaseAssumptions")},bull:{fair_value:value("ivBull"),assumptions:assumptions("ivBullAssumptions")}},sources:[$("ivSource1").value.trim(),$("ivSource2").value.trim()]},risks:split("ivRisks"),catalysts:split("ivCatalysts"),invalidation:split("ivInvalidation")};
+ try{const response=await fetch("/product/investment-assessment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Error(data.detail||"Assessment request failed");$("investmentAssessmentResult").textContent=JSON.stringify(data,null,2)}catch(error){$("investmentAssessmentResult").textContent=error.message}
+};
+\nconst path=decodeURIComponent(location.pathname.split("/").pop()||"");$("ticker").value=path==="brief"?"NVDA":path;
 function updateCompareCount(){$("compareSelected").textContent="Compare selected ("+selectedCandidates.size+")"}
 $("screenRows").addEventListener("change",event=>{const target=event.target;if(!target.classList.contains("compareCandidate"))return;const ticker=target.dataset.ticker;if(target.checked)selectedCandidates.add(ticker);else selectedCandidates.delete(ticker);updateCompareCount()});
 $("compareSelected").onclick=()=>{

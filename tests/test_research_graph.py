@@ -4,6 +4,7 @@ from tradingdyor.research_graph import ResearchGraph, ResearchTask
 from tradingdyor.models import SecuritySnapshot
 from types import SimpleNamespace
 from tradingdyor.orchestrator import ResearchOrchestrator
+from tradingdyor.provider_guard import ProviderGuard
 
 
 def test_graph_dependencies():
@@ -37,7 +38,7 @@ def test_orchestrator_parallel_loop_and_learning(tmp_path):
         ResearchGraph().nodes["fundamentals"].task,
         ResearchGraph().nodes["filings"].task,
     ))
-    result = ResearchOrchestrator(fabric, max_workers=2).run("ABC", {"fundamentals": collector, "filings": collector}, graph)
+    result = ResearchOrchestrator(fabric, max_workers=2, provider_guard=ProviderGuard(min_interval_seconds=0)).run("ABC", {"fundamentals": collector, "filings": collector}, graph)
     assert result.graph["completed"] == 2
     assert len(calls) == 2
     assert memory.capability_stats()["fundamentals"]["observations"] == 1.0
@@ -83,7 +84,7 @@ def test_orchestrator_synthesizes_partial_results_after_provider_failure():
     def failed_filings(_ticker):
         raise TimeoutError("synthetic provider timeout")
 
-    result = ResearchOrchestrator(NoRetryFabric(), max_workers=2).run(
+    result = ResearchOrchestrator(NoRetryFabric(), max_workers=2, provider_guard=ProviderGuard(min_interval_seconds=0)).run(
         "ABC", {"fundamentals": fundamentals, "filings": failed_filings}, graph,
     )
 
@@ -127,7 +128,7 @@ def test_missing_collector_is_unavailable_not_successful_evidence():
         return {"evidence_count": 1, "snapshot": snapshot.model_dump(mode="json"),
                 "claims": [{"claim": "company", "value": "ABC", "source": "Market data"}]}
 
-    result = ResearchOrchestrator(NoRetryFabric(), max_workers=1).run(
+    result = ResearchOrchestrator(NoRetryFabric(), max_workers=1, provider_guard=ProviderGuard(min_interval_seconds=0)).run(
         "ABC", {"fundamentals": fundamentals}, graph,
     )
 
@@ -182,7 +183,7 @@ def test_unavailable_news_provider_is_not_counted_as_completed_evidence():
     def unavailable_news(_ticker):
         return {"status": "unavailable", "evidence_count": 0, "news": {"status": "unavailable"}}
 
-    result = ResearchOrchestrator(NoRetryFabric(), max_workers=2).run(
+    result = ResearchOrchestrator(NoRetryFabric(), max_workers=2, provider_guard=ProviderGuard(min_interval_seconds=0)).run(
         "ABC", {"fundamentals": fundamentals, "news": unavailable_news},
         ResearchGraph(tasks=tasks),
     )
@@ -233,6 +234,7 @@ def test_research_graph_uses_shared_deadline_for_slow_provider():
     started = time.perf_counter()
     result = ResearchOrchestrator(
         NoRetryFabric(), max_workers=2, max_duration_seconds=0.3,
+        provider_guard=ProviderGuard(min_interval_seconds=0),
     ).run("ABC", {"fundamentals": fundamentals, "news": slow_news}, ResearchGraph(tasks=tasks))
     elapsed = time.perf_counter() - started
 
@@ -268,7 +270,7 @@ def test_partial_news_source_is_not_counted_as_completed_coverage():
         ResearchTask("news", "news", "Collect multi-source news"),
         ResearchTask("synthesis", "synthesis", "Synthesize", depends_on=("fundamentals", "news")),
     )
-    result = ResearchOrchestrator(NoRetryFabric(), max_workers=2).run(
+    result = ResearchOrchestrator(NoRetryFabric(), max_workers=2, provider_guard=ProviderGuard(min_interval_seconds=0)).run(
         "ABC",
         {
             "fundamentals": lambda _ticker: {

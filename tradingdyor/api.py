@@ -2,6 +2,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import os
 import hashlib
+import json
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from .models import SecuritySnapshot
@@ -14,6 +15,7 @@ from .store import count
 from .filings import sec_filings, filing_signal_tags
 from .counterfactual import evaluate_branches
 from .strategy_validation import walk_forward_strategies, summarize_strategy_walk_forward
+from .walk_forward import evaluate_walk_forward, summarize_walk_forward
 from .experience import Experience, ExperienceMemory
 from .outcome_learning import DecisionEpisode, OutcomeMemory, evaluate_episode, stable_episode_id
 from .market_data import snapshot_ticker
@@ -88,6 +90,12 @@ def research_screener(
     max_volatility_90d: float | None = None,
     min_dividend_yield: float | None = None,
     min_average_volume: float | None = None,
+    industry: str | None = None,
+    max_ps: float | None = None,
+    max_ev_to_ebitda: float | None = None,
+    min_profit_margin: float | None = None,
+    min_operating_margin: float | None = None,
+    min_free_cash_flow: float | None = None,
 ):
     from .universe import screen_universe
     filters = {
@@ -102,6 +110,12 @@ def research_screener(
         "max_volatility_90d": max_volatility_90d,
         "min_dividend_yield": min_dividend_yield,
         "min_average_volume": min_average_volume,
+        "industry": industry,
+        "max_ps": max_ps,
+        "max_ev_to_ebitda": max_ev_to_ebitda,
+        "min_profit_margin": min_profit_margin,
+        "min_operating_margin": min_operating_margin,
+        "min_free_cash_flow": min_free_cash_flow,
     }
     try:
         result = screen_universe(
@@ -269,6 +283,96 @@ def _persist_brief_observations(ticker, snapshot, events, news):
         }
 
 
+
+
+
+
+
+def _persist_research_manifest(ticker: str, snapshot: dict, nodes: dict, news: dict) -> dict:
+    from .research_manifest import build_research_manifest, ResearchManifestStore
+    path = os.environ.get("TRADINGDYOR_RESEARCH_MANIFEST_DB", ".tradingdyor/research_manifests.sqlite")
+    try:
+        manifest = build_research_manifest(ticker, snapshot, nodes, news)
+        store = ResearchManifestStore(path)
+        try:
+            recorded = store.record(manifest)
+        finally:
+            store.close()
+        return {
+            "status": "stored", "manifest_sha256": manifest["manifest_sha256"],
+            "evidence_count": manifest["evidence_count"],
+            "provider_count": manifest["provider_count"],
+            "recorded_at": recorded["recorded_at"],
+            "created": recorded["created"],
+        }
+    except Exception as exc:
+        return {"status": "unavailable", "error_type": type(exc).__name__}
+
+
+def _source_reliability_summary() -> dict:
+    from .source_reliability import SourceReliabilityStore
+    path = os.environ.get("TRADINGDYOR_SOURCE_RELIABILITY_DB", ".tradingdyor/source_reliability.sqlite")
+    try:
+        store = SourceReliabilityStore(path)
+        try:
+            return store.summary()
+        finally:
+            store.close()
+    except Exception as exc:
+        return {"status": "unavailable", "sources": [], "error_type": type(exc).__name__,
+                "automatic_scoring": False}
+
+
+def _persist_graph_claim_observations(ticker: str, nodes: dict) -> dict:
+    now = datetime.now(timezone.utc)
+    added = 0
+    eligible = 0
+    try:
+        store = PointInTimeStore(_point_in_time_path())
+        try:
+            for node in nodes.values():
+                result = node.get("result") if isinstance(node, dict) else None
+                claims = result.get("claims", []) if isinstance(result, dict) else []
+                for claim in claims if isinstance(claims, list) else []:
+                    if not isinstance(claim, dict):
+                        continue
+                    label = str(claim.get("claim") or "").strip()
+                    if label.startswith("news:"):
+                        continue
+                    url = claim.get("url")
+                    if not isinstance(url, str) or not url.startswith("https://"):
+                        continue
+                    available = _source_datetime(claim.get("available_at"))
+                    published = _source_datetime(claim.get("published_at"))
+                    observed = _source_datetime(claim.get("observed_at"))
+                    if not any((available, published, observed)):
+                        continue
+                    value = str(claim.get("value") or "")
+                    source = str(claim.get("source") or "Unknown")
+                    identity = hashlib.sha256(
+                        f"{label}|{value}|{source}|{url}".encode("utf-8")
+                    ).hexdigest()
+                    inserted = store.add(Observation(
+                        ticker=ticker, as_of=now, metric=f"claim:{identity[:24]}",
+                        value=value, source=source, source_url=url,
+                        available_at=available, published_at=published, observed_at=observed,
+                        retrieved_at=now, provider=str(claim.get("provider") or source),
+                        content_digest=str(claim.get("content_digest") or identity),
+                        extraction_version=str(claim.get("extraction_version") or "graph-claim-v1"),
+                    ))
+                    if inserted:
+                        added += 1
+                        anchor = available or published or observed
+                        eligible += int(anchor <= now)
+        finally:
+            store.close()
+        return {"status": "stored" if added else "empty",
+                "observations_added": added, "eligible_observations_added": eligible}
+    except Exception as exc:
+        return {"status": "partial" if added else "unavailable",
+                "observations_added": added, "eligible_observations_added": eligible,
+                "error_type": type(exc).__name__}
+
 @app.get("/research/brief/{ticker}")
 def research_brief(ticker: str, timespan: str = "7d"):
     """Build a partial-tolerant one-page brief from the research graph and current news."""
@@ -327,6 +431,8 @@ def research_brief(ticker: str, timespan: str = "7d"):
         market = "INDIA" if symbol.endswith((".NS", ".BO")) else "US"
         news = fetch_company_news(symbol, company_name, timespan=timespan, market=market)
     point_in_time = _persist_brief_observations(symbol, snapshot, {"filings": node_result("filings")}, news)
+    graph_point_in_time = _persist_graph_claim_observations(symbol, nodes)
+    data_manifest = _persist_research_manifest(symbol, snapshot, nodes, news)
     event_result = node_result("events")
     tracked_events = event_result.get("events", []) if isinstance(event_result.get("events"), list) else []
     source_names = {
@@ -361,6 +467,7 @@ def research_brief(ticker: str, timespan: str = "7d"):
         "company": {
             "name": company_name,
             "sector": snapshot.get("sector"),
+            "industry": snapshot.get("industry"),
             "market_cap": snapshot.get("market_cap"),
             "price": snapshot.get("price"),
             "currency": snapshot.get("currency") or ("INR" if symbol.endswith((".NS", ".BO")) else "USD"),
@@ -372,6 +479,17 @@ def research_brief(ticker: str, timespan: str = "7d"):
         "recommendation_type": "research_model_signal_not_investment_assessment",
         "investment_assessment": None,
         "fundamentals": snapshot,
+        "metric_provenance": {
+            key: {
+                "provider": "Yahoo Finance via yfinance",
+                "retrieved_at": snapshot.get("retrieved_at"),
+                "as_of": snapshot.get("price_as_of") if key in {"price", "momentum_12m", "volatility_90d"} else None,
+                "currency": snapshot.get("currency") if key in {"price", "market_cap", "free_cash_flow"} else None,
+                "unit": ("currency_per_share" if key == "price" else "currency" if key in {"market_cap", "free_cash_flow"} else "shares_per_day" if key == "average_volume" else "multiple" if key in {"pe", "ps", "ev_to_ebitda", "debt_to_equity"} else "annualized_decimal_volatility" if key == "volatility_90d" else "decimal_return_or_margin"),
+            }
+            for key in ("price", "market_cap", "average_volume", "dividend_yield", "pe", "ps", "ev_to_ebitda", "revenue_growth", "earnings_growth", "roe", "profit_margin", "operating_margin", "debt_to_equity", "free_cash_flow", "momentum_12m", "volatility_90d")
+            if snapshot.get(key) is not None
+        },
         "events": {
             "filings": node_result("filings"),
             "earnings": node_result("earnings"),
@@ -390,13 +508,18 @@ def research_brief(ticker: str, timespan: str = "7d"):
             "status": decision.get("research_status", "complete"),
             "evidence_yield": run.evidence_yield,
             "duration_ms": run.duration_ms,
+            "provider_metrics": list(getattr(run, "provider_metrics", ()) or ()),
+            "cost_measurement": {"status": "not_metered", "reason": "provider billing data is not available from current public data adapters"},
             "contradictions": run.contradictions,
+            "claim_reconciliation": (getattr(run, "provenance", {}) or {}).get("reconciled", []),
         },
         "evidence": {
             "coverage": decision.get("evidence_coverage", 0.0),
             "sources": sources,
+            "source_reliability": _source_reliability_summary(),
         },
-        "point_in_time": point_in_time,
+        "point_in_time": {**point_in_time, "graph_claims": graph_point_in_time},
+        "data_manifest": data_manifest,
         "advisory_only": True,
     }
 
@@ -572,14 +695,67 @@ def record_advance_tax(payload: dict):
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(400, str(exc))
 
+def _price_series_digest(series) -> str | None:
+    if series is None or getattr(series, "empty", True):
+        return None
+    rows = [(index.isoformat() if hasattr(index, "isoformat") else str(index), float(value))
+            for index, value in series.dropna().items()]
+    canonical = json.dumps(rows, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 @app.get("/research/backtest/{ticker}")
-def research_backtest(ticker: str):
+def research_backtest(
+    ticker: str,
+    benchmark: str | None = None,
+    train_sessions: int = 252,
+    test_sessions: int = 21,
+    transaction_cost_bps: float = 10.0,
+):
     import yfinance as yf
-    history = yf.Ticker(ticker.upper()).history(period="5y", auto_adjust=True)
-    if history.empty: raise HTTPException(404, "no price history available")
-    results = walk_forward_strategies(history["Close"])
-    return {"ticker": ticker.upper(), "summary": summarize_strategy_walk_forward(results),
-            "observations": results.to_dict(orient="records")}
+    symbol = ticker.strip().upper()
+    if not symbol or len(symbol) > 15 or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-" for ch in symbol):
+        raise HTTPException(400, "invalid ticker")
+    default_benchmark = "^BSESN" if symbol.endswith(".BO") else "^NSEI" if symbol.endswith(".NS") else "^GSPC"
+    selected_benchmark = benchmark or default_benchmark
+    if selected_benchmark and (len(selected_benchmark) > 20 or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789^.-" for ch in selected_benchmark)):
+        raise HTTPException(400, "invalid benchmark symbol")
+    try:
+        history = yf.Ticker(symbol).history(period="10y", auto_adjust=True)
+        benchmark_history = yf.Ticker(selected_benchmark).history(period="10y", auto_adjust=True) if selected_benchmark else None
+        if history.empty:
+            raise HTTPException(404, "no price history available")
+        results = evaluate_walk_forward(
+            history["Close"],
+            benchmark_history["Close"] if benchmark_history is not None and not benchmark_history.empty else None,
+            train_sessions=train_sessions, test_sessions=test_sessions,
+            transaction_cost_bps=transaction_cost_bps,
+        )
+        return {
+            "ticker": symbol, "benchmark": selected_benchmark or None,
+            "summary": summarize_walk_forward(results),
+            "observations": results.astype(object).where(results.notna(), None).to_dict(orient="records"),
+            "methodology": {
+                "entry": "next available session close after the signal timestamp",
+                "strategy_selection": "training window only",
+                "test_windows": "non-overlapping",
+                "transaction_cost_bps_round_trip": transaction_cost_bps,
+                "benchmark": "same entry and exit dates",
+                "predictive_skill_claimed": False,
+                "data_manifest": {
+                    "provider": "Yahoo Finance via yfinance",
+                    "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                    "asset_adjusted_close_sha256": _price_series_digest(history["Close"]),
+                    "benchmark_adjusted_close_sha256": _price_series_digest(benchmark_history["Close"]) if benchmark_history is not None and not benchmark_history.empty else None,
+                },
+            },
+        }
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"walk-forward evaluation unavailable: {type(exc).__name__}")
 
 @app.get("/learning/experience")
 def learning_experience(): return {"stats": experience.capability_stats()}
@@ -937,6 +1113,23 @@ def research_universe_membership(market: str, as_of: datetime):
         raise HTTPException(400, str(exc))
 
 
+
+@app.get("/research/manifests/{manifest_sha256}")
+def research_manifest(manifest_sha256: str):
+    from .research_manifest import ResearchManifestStore
+    path = os.environ.get("TRADINGDYOR_RESEARCH_MANIFEST_DB", ".tradingdyor/research_manifests.sqlite")
+    store = ResearchManifestStore(path)
+    try:
+        result = store.get(manifest_sha256)
+        if result is None:
+            raise HTTPException(404, "research manifest not found")
+        return result
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        store.close()
+
+
 @app.post("/research/sources/verify")
 def verify_research_sources(payload: dict):
     from .source_verification import verify_sources
@@ -944,6 +1137,37 @@ def verify_research_sources(payload: dict):
         return verify_sources(payload.get("sources", []))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+
+@app.get("/research/source-reliability")
+def research_source_reliability(limit: int = 100):
+    from .source_reliability import SourceReliabilityStore
+    path = os.environ.get("TRADINGDYOR_SOURCE_RELIABILITY_DB", ".tradingdyor/source_reliability.sqlite")
+    store = SourceReliabilityStore(path)
+    try:
+        return store.summary(limit=limit)
+    finally:
+        store.close()
+
+
+@app.post("/research/source-reliability/adjudications")
+def record_source_reliability_adjudication(payload: dict):
+    from .source_reliability import SourceReliabilityStore
+    path = os.environ.get("TRADINGDYOR_SOURCE_RELIABILITY_DB", ".tradingdyor/source_reliability.sqlite")
+    store = SourceReliabilityStore(path)
+    try:
+        return store.record(
+            claim_id=payload.get("claim_id", ""),
+            source_url=payload.get("source_url", ""),
+            outcome=payload.get("outcome", ""),
+            reviewer=payload.get("reviewer", ""),
+            note=payload.get("note", ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        store.close()
 
 
 @app.get("/research/news/{ticker}/verify")

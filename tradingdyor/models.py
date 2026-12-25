@@ -22,6 +22,10 @@ class SecuritySnapshot(BaseModel):
     dividend_yield: float | None = None
     pe: float | None = None
     ps: float | None = None
+    ev_to_ebitda: float | None = None
+    profit_margin: float | None = None
+    operating_margin: float | None = None
+    industry: str | None = None
     revenue_growth: float | None = None
     earnings_growth: float | None = None
     roe: float | None = None

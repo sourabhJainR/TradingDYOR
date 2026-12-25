@@ -95,3 +95,18 @@ def test_syndicated_identical_article_text_does_not_count_as_two_sources(monkeyp
     assert result["independent_verified_domains"] == 2
     assert result["unique_verified_content_hashes"] == 1
     assert result["status"] == "insufficient_verification"
+
+
+def test_two_verified_sources_require_distinct_content_hashes(monkeypatch):
+    import tradingdyor.source_verification as module
+    monkeypatch.setattr(module, "verify_article_source", lambda url, **_kwargs: {
+        "url": url, "status": "verified_content",
+        "content_hash": "hash-one" if "one" in url else "hash-two",
+    })
+    result = verify_sources([
+        "https://publisher-one.example/article",
+        "https://publisher-two.example/article",
+    ])
+    assert result["status"] == "verified"
+    assert result["independent_verified_domains"] == 2
+    assert result["unique_verified_content_hashes"] == 2

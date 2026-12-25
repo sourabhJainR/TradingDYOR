@@ -14,11 +14,13 @@ from .experience import Experience
 from .models import SecuritySnapshot
 from .outcome_learning import DecisionEpisode, OutcomeMemory, stable_episode_id, classify_market_cap_bucket
 from .research_graph import ResearchGraph
+from .provider_guard import ProviderCircuitOpen, ProviderGuard
 
 Collector = Callable[[str], dict]
 
 _RESEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tradingdyor-research")
 _RESEARCH_SLOTS = threading.BoundedSemaphore(16)
+_DEFAULT_PROVIDER_GUARD = ProviderGuard.from_env()
 
 
 def _release_research_slot(_future):
@@ -34,15 +36,18 @@ class ResearchRun:
     evidence_yield: float
     duration_ms: float
     outcome_episode_id: str | None = None
+    provider_metrics: tuple[dict, ...] = ()
 
 class ResearchOrchestrator:
     def __init__(self, fabric: DecisionFabric | None = None, max_workers: int = 4,
                  outcome_memory: OutcomeMemory | None = None, *,
-                 max_duration_seconds: float = 30.0):
+                 max_duration_seconds: float = 30.0,
+                 provider_guard: ProviderGuard | None = None):
         self.fabric = fabric or DecisionFabric()
         self.max_workers = max(1, min(int(max_workers), 8))
         self.max_duration_seconds = max(0.1, min(float(max_duration_seconds), 120.0))
         self.outcomes = outcome_memory or OutcomeMemory()
+        self.provider_guard = provider_guard or _DEFAULT_PROVIDER_GUARD
 
     def plan(self, graph: ResearchGraph) -> dict:
         capabilities = [n.task.capability for n in graph.nodes.values() if n.task.id != "synthesis"]
@@ -97,6 +102,7 @@ class ResearchOrchestrator:
         started = perf_counter()
         plan = self.plan(graph)
         attempts = {k: 0 for k in graph.nodes}
+        provider_metrics: list[dict] = []
         deadline = started + self.max_duration_seconds
         while True:
             ready = graph.ready()
@@ -158,9 +164,12 @@ class ResearchOrchestrator:
                     continue
                 graph.start(node.task.id)
                 try:
-                    future = _RESEARCH_EXECUTOR.submit(collectors[node.task.capability], ticker)
+                    future = _RESEARCH_EXECUTOR.submit(
+                        self.provider_guard.call, node.task.capability,
+                        collectors[node.task.capability], ticker, wait_timeout=remaining,
+                    )
                     future.add_done_callback(_release_research_slot)
-                    futures[future] = node
+                    futures[future] = (node, perf_counter())
                 except Exception:
                     _RESEARCH_SLOTS.release()
                     graph.unavailable(
@@ -175,12 +184,21 @@ class ResearchOrchestrator:
             remaining = max(0.0, deadline - perf_counter())
             done, pending = wait(futures, timeout=remaining)
             for future in done:
-                node = futures[future]
+                node, dispatched_at = futures[future]
                 attempts[node.task.id] += 1
                 try:
                     result = future.result()
                     result = result if isinstance(result, dict) else {"value": result}
                     evidence_count = int(result.get("evidence_count", 0))
+                    provider_metrics.append({
+                        "capability": node.task.capability,
+                        "status": result.get("status", "available"),
+                        "duration_ms": round((perf_counter() - dispatched_at) * 1000, 2),
+                        "evidence_count": evidence_count,
+                        "attempt": attempts[node.task.id],
+                        "cost_estimate_usd": None,
+                        "cost_status": "not_metered",
+                    })
                     if result.get("status") == "unavailable":
                         graph.unavailable(
                             node.task.id,
@@ -203,6 +221,14 @@ class ResearchOrchestrator:
                             node.task.expected_evidence_yield,
                         ))
                 except Exception as exc:
+                    provider_metrics.append({
+                        "capability": node.task.capability,
+                        "status": "circuit_open" if isinstance(exc, ProviderCircuitOpen) else "failed",
+                        "duration_ms": round((perf_counter() - dispatched_at) * 1000, 2),
+                        "evidence_count": 0, "attempt": attempts[node.task.id],
+                        "error_type": type(exc).__name__,
+                        "cost_estimate_usd": None, "cost_status": "not_metered",
+                    })
                     retry_budget = self.fabric.plan([node.task.capability]).retry_budget
                     if attempts[node.task.id] <= retry_budget:
                         graph.nodes[node.task.id].status = "pending"
@@ -214,8 +240,14 @@ class ResearchOrchestrator:
                         ))
 
             for future in pending:
-                node = futures[future]
+                node, dispatched_at = futures[future]
                 future.cancel()
+                provider_metrics.append({
+                    "capability": node.task.capability, "status": "timeout",
+                    "duration_ms": round((perf_counter() - dispatched_at) * 1000, 2),
+                    "evidence_count": 0, "attempt": attempts[node.task.id] + 1,
+                    "cost_estimate_usd": None, "cost_status": "not_metered",
+                })
                 graph.unavailable(
                     node.task.id,
                     "shared_deadline_exceeded",
@@ -319,4 +351,4 @@ class ResearchOrchestrator:
         evidence_count=sum(n.evidence_count for n in graph.nodes.values())
         completed=max(1,len([n for n in graph.nodes.values() if n.status=="completed" and n.task.id!="synthesis" and not (isinstance(n.result, dict) and n.result.get("status") in {"partial", "empty", "unavailable"})]))
         evidence_yield=min(1.0,evidence_count/(completed*5.0))
-        return ResearchRun(ticker,graph.snapshot(),provenance,contradictions,decision,evidence_yield,duration_ms,episode_id)
+        return ResearchRun(ticker,graph.snapshot(),provenance,contradictions,decision,evidence_yield,duration_ms,episode_id,tuple(provider_metrics))
