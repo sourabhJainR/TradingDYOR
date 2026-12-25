@@ -146,6 +146,13 @@ def build_investment_view(
             "status": "assessed" if scenarios and evidence_coverage >= 0.65 and decision_context_complete and len(
                 {urlparse(x).hostname.lower().removeprefix("www.") for x in valuation_sources}
             ) >= 2 else "insufficient_evidence",
+            "decision_rule": {
+                "buy": "base-case upside >= 20% and bear-case downside > -35%",
+                "sell": "base-case downside <= -15%",
+                "otherwise": "HOLD",
+                "minimum_evidence_coverage": 0.65,
+                "maximum_price_age_days": 7,
+            },
             "advisory_only": True,
         },
         "model_performance": {
