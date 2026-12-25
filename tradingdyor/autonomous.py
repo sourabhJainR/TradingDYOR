@@ -49,6 +49,7 @@ def run_market(
     universe_fetched_at = None
     candidate_count = 0
     errors: list[dict[str, str]] = []
+    scanned_count = 0
 
     while offset < max_candidates:
         page_limit = min(PAGE_SIZE, max_candidates - offset)
@@ -152,6 +153,7 @@ def run_cycle(
     product_store: ProductStore | None = None,
 ) -> dict[str, Any]:
     store = product_store or ProductStore()
+    selected_markets = {str(market).strip().upper() for market in markets}
     results = [
         run_market(
             market,
@@ -165,7 +167,7 @@ def run_cycle(
     statuses = [row["status"] for row in results]
     saved_screener_results = []
     for saved in store.list_screeners()[:10]:
-        if saved["market"] not in markets:
+        if saved["market"] not in selected_markets:
             continue
         result = run_market(
             saved["market"], max_candidates=max_candidates, brief_limit=brief_limit,
@@ -202,6 +204,10 @@ def run_cycle(
                                          "error_type": type(exc).__name__})
                 researched[ticker] = {"status": "unavailable"}
         watchlist_results.append({"name": watchlist["name"], "results": researched})
+        statuses.append(
+            "partial" if any(row.get("status") != "complete" for row in researched.values())
+            else "available"
+        )
     alert_results = store.evaluate_alerts(watchlist_snapshots)
     if watchlist_errors or alert_results["unavailable"]:
         statuses.append("partial")
