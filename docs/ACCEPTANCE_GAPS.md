@@ -10,7 +10,7 @@
 ## Point-in-time universe membership
 - `POST /research/universe/archive/{market}` records the current official exchange universe as an immutable manifest.
 - `GET /research/universe/history/{market}` lists captured manifests.
-- `GET /research/universe/membership/{market}?as_of=...` returns the latest available snapshot whose exchange source timestamp is no later than the requested cutoff.
+- `GET /research/universe/membership/{market}?as_of=...` returns the latest available snapshot whose first-observed timestamp is no later than the requested cutoff. The exchange directory does not provide a reliable publication timestamp; fetched_at is treated as the earliest TradingDYOR observation, not as the exchange's effective date.
 - No historical membership is backfilled. Coverage starts on the first successful archive capture.
 
 ## Alert delivery

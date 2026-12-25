@@ -32,14 +32,14 @@ class UniverseHistoryStore:
         self.connection.execute("""
             CREATE TABLE IF NOT EXISTS universe_snapshots(
                 snapshot_id TEXT PRIMARY KEY, market TEXT NOT NULL,
-                source_as_of TEXT, captured_at TEXT NOT NULL, status TEXT NOT NULL,
+                observed_at TEXT, captured_at TEXT NOT NULL, status TEXT NOT NULL,
                 source_urls_json TEXT NOT NULL, symbol_count INTEGER NOT NULL,
                 symbols_json TEXT NOT NULL, manifest_sha256 TEXT NOT NULL,
                 UNIQUE(market, manifest_sha256)
             )
         """)
         self.connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_universe_market_time ON universe_snapshots(market, source_as_of)"
+            "CREATE INDEX IF NOT EXISTS idx_universe_market_time ON universe_snapshots(market, observed_at)"
         )
         self.connection.commit()
 
@@ -71,32 +71,32 @@ class UniverseHistoryStore:
         captured = captured_at or datetime.now(timezone.utc)
         captured = (captured.replace(tzinfo=timezone.utc) if captured.tzinfo is None
                     else captured.astimezone(timezone.utc))
-        source_as_of = _timestamp(universe.get("fetched_at"))
+        observed_at = _timestamp(universe.get("fetched_at"))
         source_urls = sorted(set(
             url for url in universe.get("source_urls", [])
             if isinstance(url, str) and url.startswith("https://")
         ))
         status = str(universe.get("status") or "unknown")
         manifest = json.dumps({
-            "market": selected_market, "source_as_of": source_as_of.isoformat() if source_as_of else None,
+            "market": selected_market, "observed_at": observed_at.isoformat() if observed_at else None,
             "status": status, "source_urls": source_urls, "symbols": symbols,
         }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         digest = hashlib.sha256(manifest.encode("utf-8")).hexdigest()
         snapshot_id = hashlib.sha256(f"{selected_market}|{digest}".encode()).hexdigest()
         self.connection.execute("""
             INSERT OR IGNORE INTO universe_snapshots(
-                snapshot_id,market,source_as_of,captured_at,status,source_urls_json,
+                snapshot_id,market,observed_at,captured_at,status,source_urls_json,
                 symbol_count,symbols_json,manifest_sha256
             ) VALUES(?,?,?,?,?,?,?,?,?)
         """, (
-            snapshot_id, selected_market, source_as_of.isoformat() if source_as_of else None,
+            snapshot_id, selected_market, observed_at.isoformat() if observed_at else None,
             captured.isoformat(), status, json.dumps(source_urls), len(symbols),
             json.dumps(symbols, separators=(",", ":"), ensure_ascii=False), digest,
         ))
         self.connection.commit()
         return {
             "snapshot_id": snapshot_id, "market": selected_market,
-            "source_as_of": source_as_of.isoformat() if source_as_of else None,
+            "observed_at": observed_at.isoformat() if observed_at else None,
             "captured_at": captured.isoformat(), "status": status,
             "symbol_count": len(symbols), "manifest_sha256": digest,
         }
@@ -112,7 +112,7 @@ class UniverseHistoryStore:
         ).fetchall()
         return [{
             "snapshot_id": row["snapshot_id"], "market": row["market"],
-            "source_as_of": row["source_as_of"], "captured_at": row["captured_at"],
+            "observed_at": row["observed_at"], "captured_at": row["captured_at"],
             "status": row["status"], "source_urls": json.loads(row["source_urls_json"]),
             "symbol_count": row["symbol_count"], "manifest_sha256": row["manifest_sha256"],
         } for row in rows]
@@ -125,16 +125,16 @@ class UniverseHistoryStore:
                    else as_of.astimezone(timezone.utc))
         row = self.connection.execute("""
             SELECT * FROM universe_snapshots
-            WHERE market=? AND status='available' AND source_as_of IS NOT NULL AND source_as_of<=?
-            ORDER BY source_as_of DESC, captured_at DESC LIMIT 1
+            WHERE market=? AND status='available' AND observed_at IS NOT NULL AND observed_at<=?
+            ORDER BY observed_at DESC, captured_at DESC LIMIT 1
         """, (selected, cutoff.isoformat())).fetchone()
         if row is None:
             return {"status": "unavailable", "reason": "no verified snapshot at or before requested time",
                     "market": selected, "as_of": cutoff.isoformat(), "tickers": []}
         return {
             "status": "available", "market": selected, "as_of": cutoff.isoformat(),
-            "snapshot_id": row["snapshot_id"], "source_as_of": row["source_as_of"],
+            "snapshot_id": row["snapshot_id"], "observed_at": row["observed_at"],
             "manifest_sha256": row["manifest_sha256"],
             "tickers": json.loads(row["symbols_json"]),
-            "historical_coverage_starts_at": row["source_as_of"],
+            "historical_coverage_starts_at": row["observed_at"],
         }
