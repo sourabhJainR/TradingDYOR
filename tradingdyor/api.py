@@ -231,8 +231,9 @@ def _persist_brief_observations(ticker, snapshot, events, news):
                     continue
                 providers = article.get("source_providers", [])
                 source = "+".join(str(item) for item in providers) or "news"
-                published_at = _source_datetime(article.get("publish_time"))
-                observed_at = _source_datetime(article.get("seen_at"))
+                published_at = _source_datetime(article.get("published_at") or article.get("publish_time"))
+                observed_at = _source_datetime(article.get("observed_at") or article.get("seen_at"))
+                available_at = _source_datetime(article.get("available_at"))
                 story_id = str(article.get("story_id") or "")
                 identity = story_id or hashlib.sha256(url.encode("utf-8")).hexdigest()
                 record(Observation(
@@ -242,12 +243,13 @@ def _persist_brief_observations(ticker, snapshot, events, news):
                     value=str(article.get("title") or ""),
                     source=source,
                     source_url=url,
+                    available_at=available_at,
                     published_at=published_at,
                     observed_at=observed_at,
-                    retrieved_at=news_retrieved_at or now,
+                    retrieved_at=_source_datetime(article.get("retrieved_at")) or news_retrieved_at or now,
                     provider=source,
-                    content_digest=identity,
-                    extraction_version="brief-v1",
+                    content_digest=str(article.get("content_hash") or identity),
+                    extraction_version=str(article.get("extraction_version") or "brief-v1"),
                 ))
         finally:
             store.close()
@@ -766,8 +768,10 @@ def product_model_performance():
 @app.post("/product/investment-assessment")
 def product_investment_assessment(payload: dict):
     try:
+        if not isinstance(payload.get("ticker"), str):
+            raise ValueError("ticker must be a string")
         return build_investment_view(
-            ticker=str(payload["ticker"]),
+            ticker=payload["ticker"],
             current_price=payload.get("current_price"),
             currency=payload.get("currency"),
             evidence_coverage=float(payload.get("evidence_coverage", 0.0)),
@@ -801,8 +805,8 @@ def export_product_brief(ticker: str):
 
 @app.post("/product/screeners/{name}/run")
 def run_saved_product_screener(name: str, offset: int = 0, limit: int = 12):
-    if offset < 0 or not 1 <= limit <= 50:
-        raise HTTPException(400, "offset must be non-negative and limit must be 1 to 50")
+    if offset < 0 or not 1 <= limit <= 12:
+        raise HTTPException(400, "offset must be non-negative and limit must be 1 to 12")
     saved = _product_store().get_screener(name)
     if saved is None:
         raise HTTPException(404, "screener not found")

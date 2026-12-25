@@ -20,9 +20,18 @@ def build_investment_view(
     invalidation: list[str] | None = None,
 ) -> dict[str, Any]:
     """Independent scenario-based investment assessment; never reads model scores or hit rates."""
+    if not isinstance(ticker, str):
+        raise ValueError("ticker must be a string")
     symbol = ticker.strip().upper()
-    if not symbol or not 1 <= len(symbol) <= 15:
+    if not symbol or len(symbol) > 15 or not symbol[0].isalnum() or any(
+        ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-" for ch in symbol
+    ):
         raise ValueError("invalid ticker")
+    for label, values in (("risks", risks), ("catalysts", catalysts), ("invalidation", invalidation)):
+        if values is not None and (
+            not isinstance(values, list) or not all(isinstance(x, str) and x.strip() for x in values)
+        ):
+            raise ValueError(f"{label} must be a list of non-empty strings")
     if not 1 <= horizon_months <= 60:
         raise ValueError("horizon_months must be between 1 and 60")
     if not 0 <= evidence_coverage <= 1:
