@@ -38,7 +38,7 @@ For a single-user local deployment, Docker Compose keeps the API, point-in-time 
 - Start the application with docker compose up -d --build.
 - Open http://127.0.0.1:8000.
 - Run a research cycle with docker compose --profile scheduled run --rm research.
-- Schedule that command with the host scheduler (cron or Windows Task Scheduler) to keep the same named volume across runs.
+- Schedule that command with the host scheduler (cron or Windows Task Scheduler) to keep the same named volume across runs. The JSON cycle report is written to the host ./artifacts directory.
 
 The GitHub Actions schedule is an execution and evidence-artifact path. GitHub-hosted runners are ephemeral; uploaded artifacts are retained for 30 days and are not automatically restored into the next scheduled run. Do not treat that workflow alone as durable stateful learning. Use the persistent-volume deployment or connect a durable state service before relying on autonomous watchlist/alert continuity.
 

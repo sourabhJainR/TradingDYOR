@@ -18,6 +18,7 @@ services:
       TRADINGDYOR_PRODUCT_DB: /app/.tradingdyor/product.sqlite
     volumes:
       - tradingdyor_state:/app/.tradingdyor
+      - ./artifacts:/app/artifacts
     command:
       - python
       - scripts/autonomous_research.py
