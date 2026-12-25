@@ -48,3 +48,26 @@ def test_provider_guard_bounds_wait_by_shared_deadline():
     release.set()
     thread.join(1)
     assert not thread.is_alive()
+
+
+def test_provider_wait_timeout_does_not_trip_circuit_breaker():
+    guard = ProviderGuard(
+        max_concurrency=1, min_interval_seconds=0,
+        failure_threshold=1, failure_window_seconds=60, cooldown_seconds=10,
+    )
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocked():
+        entered.set()
+        release.wait(1)
+        return {"status": "available"}
+
+    thread = threading.Thread(target=lambda: guard.call("macro", blocked))
+    thread.start()
+    assert entered.wait(0.2)
+    with pytest.raises(TimeoutError):
+        guard.call("macro", lambda: None, wait_timeout=0.02)
+    release.set()
+    thread.join(1)
+    assert guard.snapshot()["macro"]["circuit_state"] == "closed"

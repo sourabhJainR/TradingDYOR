@@ -31,8 +31,8 @@ class ProviderGuard:
     def __init__(
         self,
         *,
-        max_concurrency: int = 2,
-        min_interval_seconds: float = 0.25,
+        max_concurrency: int = 1,
+        min_interval_seconds: float = 1.0,
         failure_threshold: int = 3,
         failure_window_seconds: float = 60.0,
         cooldown_seconds: float = 30.0,
@@ -75,8 +75,8 @@ class ProviderGuard:
             return value if value >= 1 else int(default)
 
         return cls(
-            max_concurrency=integer("TRADINGDYOR_PROVIDER_MAX_CONCURRENCY", "2"),
-            min_interval_seconds=number("TRADINGDYOR_PROVIDER_MIN_INTERVAL_SECONDS", "0"),
+            max_concurrency=integer("TRADINGDYOR_PROVIDER_MAX_CONCURRENCY", "1"),
+            min_interval_seconds=number("TRADINGDYOR_PROVIDER_MIN_INTERVAL_SECONDS", "1.0"),
             failure_threshold=integer("TRADINGDYOR_PROVIDER_CIRCUIT_FAILURES", "3"),
             failure_window_seconds=number("TRADINGDYOR_PROVIDER_CIRCUIT_WINDOW_SECONDS", "60"),
             cooldown_seconds=number("TRADINGDYOR_PROVIDER_CIRCUIT_COOLDOWN_SECONDS", "30"),
