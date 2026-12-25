@@ -14,11 +14,13 @@ from .experience import Experience
 from .models import SecuritySnapshot
 from .outcome_learning import DecisionEpisode, OutcomeMemory, stable_episode_id, classify_market_cap_bucket
 from .research_graph import ResearchGraph
+from .provider_guard import ProviderCircuitOpen, ProviderGuard
 
 Collector = Callable[[str], dict]
 
 _RESEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tradingdyor-research")
 _RESEARCH_SLOTS = threading.BoundedSemaphore(16)
+_DEFAULT_PROVIDER_GUARD = ProviderGuard.from_env()
 
 
 def _release_research_slot(_future):
@@ -39,11 +41,13 @@ class ResearchRun:
 class ResearchOrchestrator:
     def __init__(self, fabric: DecisionFabric | None = None, max_workers: int = 4,
                  outcome_memory: OutcomeMemory | None = None, *,
-                 max_duration_seconds: float = 30.0):
+                 max_duration_seconds: float = 30.0,
+                 provider_guard: ProviderGuard | None = None):
         self.fabric = fabric or DecisionFabric()
         self.max_workers = max(1, min(int(max_workers), 8))
         self.max_duration_seconds = max(0.1, min(float(max_duration_seconds), 120.0))
         self.outcomes = outcome_memory or OutcomeMemory()
+        self.provider_guard = provider_guard or _DEFAULT_PROVIDER_GUARD
 
     def plan(self, graph: ResearchGraph) -> dict:
         capabilities = [n.task.capability for n in graph.nodes.values() if n.task.id != "synthesis"]
@@ -160,7 +164,10 @@ class ResearchOrchestrator:
                     continue
                 graph.start(node.task.id)
                 try:
-                    future = _RESEARCH_EXECUTOR.submit(collectors[node.task.capability], ticker)
+                    future = _RESEARCH_EXECUTOR.submit(
+                        self.provider_guard.call, node.task.capability,
+                        collectors[node.task.capability], ticker, wait_timeout=remaining,
+                    )
                     future.add_done_callback(_release_research_slot)
                     futures[future] = (node, perf_counter())
                 except Exception:
@@ -215,7 +222,8 @@ class ResearchOrchestrator:
                         ))
                 except Exception as exc:
                     provider_metrics.append({
-                        "capability": node.task.capability, "status": "failed",
+                        "capability": node.task.capability,
+                        "status": "circuit_open" if isinstance(exc, ProviderCircuitOpen) else "failed",
                         "duration_ms": round((perf_counter() - dispatched_at) * 1000, 2),
                         "evidence_count": 0, "attempt": attempts[node.task.id],
                         "error_type": type(exc).__name__,

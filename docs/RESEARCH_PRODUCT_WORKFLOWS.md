@@ -54,3 +54,5 @@ The Compose port is bound to localhost. The API has no multi-user authentication
 - Provider latency and evidence counts are reported per capability. Provider billing costs are explicitly marked not metered because the current public data adapters do not expose billing usage.
 
 - News stories now have a date-aware story identity and a separate company/event-type/day group identity. Syndicated copies of the same dated headline merge into one story; different headlines remain separate story records even when they belong to the same event group. The content-addressed manifest records both story and event IDs.
+
+- Each research capability runs behind a shared provider guard: per-capability concurrency, configurable minimum request spacing, a rolling failure window and an open/half-open circuit breaker. Defaults are two concurrent calls, 250 ms minimum spacing, three failures in 60 seconds and a 30-second cooldown. These are client-side safety defaults, not claims about vendor-published rate limits; tune them to each provider's current terms and quotas.
