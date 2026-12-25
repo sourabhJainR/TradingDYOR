@@ -45,3 +45,13 @@ def test_autonomous_cycle_fails_closed_when_all_markets_unavailable():
     result = run_cycle(["US", "INDIA"], screen_fn=screen, brief_fn=lambda *_a, **_k: {})
     assert result["status"] == "unavailable"
     assert all(row["status"] == "unavailable" for row in result["markets"])
+
+
+def test_missing_brief_status_is_unavailable_not_success():
+    def screen(_market, **_kwargs):
+        return {"status": "available", "candidate_count": 1, "next_offset": 1,
+                "included": [{"ticker": "AAA", "snapshot": {}}], "excluded": []}
+    result = run_market("US", max_candidates=1, brief_limit=1,
+                        screen_fn=screen, brief_fn=lambda *_a, **_k: {})
+    assert result["briefs"][0]["status"] == "unavailable"
+    assert result["status"] == "partial"

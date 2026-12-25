@@ -80,10 +80,13 @@ def run_market(
         ticker = candidate["ticker"]
         try:
             brief = brief_fn(ticker, timespan="7d")
+            research = brief.get("research") if isinstance(brief, dict) else None
+            research_status = research.get("status") if isinstance(research, dict) else None
+            if research_status not in {"complete", "partial", "unavailable"}:
+                research_status = "unavailable"
             briefs.append({
                 "ticker": ticker,
-                "status": (brief.get("research") or {}).get("status", "unknown")
-                    if isinstance(brief, dict) else "invalid_response",
+                "status": research_status,
                 "brief": brief,
             })
         except Exception as exc:
@@ -91,7 +94,7 @@ def run_market(
             briefs.append({"ticker": ticker, "status": "unavailable", "error_type": type(exc).__name__})
 
     failed_pages = any(status != "available" for status in page_statuses)
-    failed_briefs = any(row.get("status") in {"unavailable", "invalid_response"} for row in briefs)
+    failed_briefs = any(row.get("status") != "complete" for row in briefs)
     status = "partial" if errors or failed_pages or failed_briefs else "available"
     if not page_statuses or (not candidates and page_statuses[-1] == "unavailable"):
         status = "unavailable"
