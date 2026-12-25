@@ -30,6 +30,8 @@ from .macro_intelligence import macro_state
 from .regime_intelligence import EventMemory
 from .event_intelligence import build_forecast, extract_event_candidates
 from .advance_tax import from_official_observation, official_source_status, tax_calendar, AdvanceTaxMemory
+from .product import ProductStore
+from .investment_view import build_investment_view, summarize_model_performance
 
 from .research_graph import ResearchGraph
 from .orchestrator import ResearchOrchestrator
@@ -651,3 +653,146 @@ def research_graph_plan(ticker: str):
 def research_run(ticker: str):
     run = ResearchOrchestrator(fabric).run(ticker.upper(), COLLECTORS)
     return run.__dict__
+
+
+def _product_store():
+    return ProductStore()
+
+
+@app.get("/product/watchlists")
+def product_watchlists():
+    return {"watchlists": _product_store().list_watchlists()}
+
+
+@app.post("/product/watchlists")
+def save_product_watchlist(payload: dict):
+    try:
+        return _product_store().save_watchlist(payload.get("name"), payload.get("tickers"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/product/watchlists/{name}")
+def delete_product_watchlist(name: str):
+    if not _product_store().delete_watchlist(name):
+        raise HTTPException(404, "watchlist not found")
+    return {"deleted": True, "name": name}
+
+
+@app.get("/product/screeners")
+def product_screeners():
+    return {"screeners": _product_store().list_screeners()}
+
+
+@app.post("/product/screeners")
+def save_product_screener(payload: dict):
+    try:
+        return _product_store().save_screener(
+            payload.get("name"), payload.get("market", "US"), payload.get("filters", {})
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/product/screeners/{name}")
+def delete_product_screener(name: str):
+    if not _product_store().delete_screener(name):
+        raise HTTPException(404, "screener not found")
+    return {"deleted": True, "name": name}
+
+
+@app.get("/product/alerts")
+def product_alerts():
+    return {"alerts": _product_store().list_alerts()}
+
+
+@app.post("/product/alerts")
+def create_product_alert(payload: dict):
+    try:
+        return _product_store().add_alert(
+            payload.get("name"), payload.get("ticker"), payload.get("metric"),
+            payload.get("operator"), payload.get("threshold"),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/product/alerts/evaluate")
+def evaluate_product_alerts(payload: dict):
+    try:
+        return _product_store().evaluate_alerts(payload.get("snapshots", {}))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/product/compare")
+def compare_product_tickers(payload: dict):
+    try:
+        tickers = ProductStore._tickers(payload.get("tickers"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if len(tickers) > 10:
+        raise HTTPException(400, "compare at most 10 tickers per request")
+    store = _product_store()
+    results, errors = {}, []
+    for symbol in tickers:
+        try:
+            brief = research_brief(symbol)
+            store.save_snapshot(symbol, brief)
+            results[symbol] = brief
+        except Exception as exc:
+            errors.append({"ticker": symbol, "status": "unavailable",
+                           "error_type": type(exc).__name__})
+    return {"tickers": tickers, "results": results, "errors": errors,
+            "investment_ranking": None,
+            "note": "Comparison is evidence-led; no composite Buy ranking is inferred."}
+
+
+@app.get("/product/compare/saved")
+def compare_saved_product_tickers(tickers: str):
+    try:
+        return _product_store().compare_snapshots([x.strip() for x in tickers.split(",") if x.strip()])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/product/performance")
+def product_model_performance():
+    return {"model_performance": summarize_model_performance(outcomes.outcomes),
+            "calibration": outcomes.calibration_stats(),
+            "investment_assessment": None}
+
+
+@app.post("/product/investment-assessment")
+def product_investment_assessment(payload: dict):
+    try:
+        return build_investment_view(
+            ticker=str(payload["ticker"]),
+            current_price=payload.get("current_price"),
+            currency=payload.get("currency"),
+            evidence_coverage=float(payload.get("evidence_coverage", 0.0)),
+            price_as_of=payload.get("price_as_of"),
+            valuation=payload.get("valuation"),
+            horizon_months=int(payload.get("horizon_months", 12)),
+            risks=payload.get("risks"),
+            catalysts=payload.get("catalysts"),
+            invalidation=payload.get("invalidation"),
+        )
+    except KeyError as exc:
+        raise HTTPException(400, f"missing required field: {exc.args[0]}")
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/product/export/{ticker}")
+def export_product_brief(ticker: str):
+    symbol = ticker.strip().upper()
+    try:
+        brief = research_brief(symbol)
+        stored = _product_store().save_snapshot(symbol, brief)
+        return {"exported_at": datetime.now(timezone.utc).isoformat(),
+                "snapshot": stored, "report": brief}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"brief export unavailable: {type(exc).__name__}")
