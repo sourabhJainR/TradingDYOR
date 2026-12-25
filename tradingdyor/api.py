@@ -796,3 +796,63 @@ def export_product_brief(ticker: str):
         raise
     except Exception as exc:
         raise HTTPException(502, f"brief export unavailable: {type(exc).__name__}")
+
+
+
+@app.post("/product/screeners/{name}/run")
+def run_saved_product_screener(name: str, offset: int = 0, limit: int = 12):
+    if offset < 0 or not 1 <= limit <= 50:
+        raise HTTPException(400, "offset must be non-negative and limit must be 1 to 50")
+    saved = _product_store().get_screener(name)
+    if saved is None:
+        raise HTTPException(404, "screener not found")
+    from .universe import screen_universe
+    try:
+        return screen_universe(
+            saved["market"], offset=offset, limit=limit,
+            timeout_seconds=12.0, filters=saved["filters"],
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except OSError as exc:
+        raise HTTPException(503, f"screener unavailable: {type(exc).__name__}")
+
+
+@app.post("/product/watchlists/{name}/research")
+def research_product_watchlist(name: str):
+    watchlist = next((x for x in _product_store().list_watchlists() if x["name"] == name), None)
+    if watchlist is None:
+        raise HTTPException(404, "watchlist not found")
+    if len(watchlist["tickers"]) > 30:
+        raise HTTPException(400, "research a maximum of 30 watchlist tickers per run")
+    results, errors, snapshots = {}, [], {}
+    store = _product_store()
+    for symbol in watchlist["tickers"]:
+        try:
+            brief = research_brief(symbol)
+            store.save_snapshot(symbol, brief)
+            results[symbol] = brief
+            fundamentals = brief.get("fundamentals") or {}
+            snapshots[symbol] = fundamentals
+        except Exception as exc:
+            errors.append({"ticker": symbol, "status": "unavailable",
+                           "error_type": type(exc).__name__})
+    alert_result = store.evaluate_alerts(snapshots)
+    return {"watchlist": name, "results": results, "errors": errors,
+            "alerts": alert_result, "automated_trading": False}
+
+
+@app.delete("/product/alerts/{alert_id}")
+def delete_product_alert(alert_id: int):
+    if not _product_store().delete_alert(alert_id):
+        raise HTTPException(404, "alert not found")
+    return {"deleted": True, "id": alert_id}
+
+
+@app.patch("/product/alerts/{alert_id}")
+def update_product_alert(alert_id: int, payload: dict):
+    if not isinstance(payload.get("enabled"), bool):
+        raise HTTPException(400, "enabled must be a boolean")
+    if not _product_store().set_alert_enabled(alert_id, payload["enabled"]):
+        raise HTTPException(404, "alert not found")
+    return {"updated": True, "id": alert_id, "enabled": payload["enabled"]}

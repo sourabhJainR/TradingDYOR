@@ -39,7 +39,9 @@ def test_investment_view_uses_only_valuation_and_evidence_inputs():
             "bear":{"fair_value":80,"assumptions":["Revenue growth slows"]},
             "base":{"fair_value":125,"assumptions":["Margins remain stable"]},
             "bull":{"fair_value":150,"assumptions":["Cloud growth accelerates"]}},
-            "sources":["https://example.com/valuation-methodology"]})
+            "sources":["https://example.com/valuation-methodology","https://sec.gov/filing"]},
+        risks=["Valuation multiple may contract"], catalysts=["Next earnings release"],
+        invalidation=["Revenue growth falls below plan"])
     assert result["investment_assessment"]["action"] == "BUY"
     assert result["model_performance"]["included"] is False
 

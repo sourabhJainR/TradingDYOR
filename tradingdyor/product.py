@@ -138,6 +138,15 @@ class ProductStore:
                 (name, market, json.dumps(filters, sort_keys=True), now, now))
         return {"name": name, "market": market, "filters": filters, "updated_at": now}
 
+    def get_screener(self, name: str) -> dict[str, Any] | None:
+        with self._connection() as con:
+            row = con.execute("SELECT * FROM screeners WHERE name=?", (name,)).fetchone()
+        if row is None:
+            return None
+        return {"name": row["name"], "market": row["market"],
+                "filters": json.loads(row["filters_json"]),
+                "created_at": row["created_at"], "updated_at": row["updated_at"]}
+
     def delete_screener(self, name: str) -> bool:
         with self._connection() as con:
             cur = con.execute("DELETE FROM screeners WHERE name=?", (name,))
@@ -168,6 +177,17 @@ class ProductStore:
         with self._connection() as con:
             rows = con.execute("SELECT * FROM alerts ORDER BY id").fetchall()
         return [dict(r) | {"enabled": bool(r["enabled"])} for r in rows]
+
+    def set_alert_enabled(self, alert_id: int, enabled: bool) -> bool:
+        with self._connection() as con:
+            cur = con.execute("UPDATE alerts SET enabled=? WHERE id=?",
+                              (int(bool(enabled)), int(alert_id)))
+        return cur.rowcount > 0
+
+    def delete_alert(self, alert_id: int) -> bool:
+        with self._connection() as con:
+            cur = con.execute("DELETE FROM alerts WHERE id=?", (int(alert_id),))
+        return cur.rowcount > 0
 
     def evaluate_alerts(self, snapshots: dict[str, dict[str, Any]]) -> dict[str, Any]:
         if not isinstance(snapshots, dict):

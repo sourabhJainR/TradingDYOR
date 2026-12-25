@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+from urllib.parse import urlparse
 from typing import Any
 
 
@@ -67,8 +68,12 @@ def build_investment_view(
         sources = valuation.get("sources", [])
         if not isinstance(sources, list):
             raise ValueError("valuation.sources must be a list")
-        valuation_sources = [x for x in sources if isinstance(x, str) and x.startswith("https://")]
-        valid_valuation = valid_valuation and len(valuation_sources) > 0
+        valuation_sources = [
+            x for x in sources
+            if isinstance(x, str) and urlparse(x).scheme == "https" and urlparse(x).hostname
+        ]
+        source_domains = {urlparse(x).hostname.lower() for x in valuation_sources}
+        valid_valuation = valid_valuation and len(source_domains) >= 2
         if valid_valuation and not cases["bear"]["fair_value"] <= cases["base"]["fair_value"] <= cases["bull"]["fair_value"]:
             raise ValueError("fair values must satisfy bear <= base <= bull")
 
@@ -79,6 +84,11 @@ def build_investment_view(
         reasons.append("A sourced bear/base/bull valuation with explicit assumptions is required.")
     if evidence_coverage < 0.65:
         reasons.append("Evidence coverage is below the minimum investment-assessment threshold.")
+    if valid_valuation and len({urlparse(x).hostname.lower() for x in valuation_sources}) < 2:
+        reasons.append("At least two independent valuation source domains are required.")
+    decision_context_complete = bool(risks and catalysts and invalidation)
+    if not decision_context_complete:
+        reasons.append("Risks, catalysts and thesis-invalidation conditions must be documented.")
 
     scenarios = {}
     if current_price is not None and fresh_price and valid_valuation:
@@ -90,7 +100,9 @@ def build_investment_view(
             }
         base_return = scenarios["base"]["return"]
         bear_return = scenarios["bear"]["return"]
-        if evidence_coverage >= 0.65:
+        if evidence_coverage >= 0.65 and decision_context_complete and len(
+            {urlparse(x).hostname.lower() for x in valuation_sources}
+        ) >= 2:
             if base_return >= 0.20 and bear_return > -0.35:
                 action = "BUY"
             elif base_return <= -0.15:
@@ -119,7 +131,9 @@ def build_investment_view(
             "catalysts": catalysts or [],
             "thesis_invalidation": invalidation or [],
             "reasons": reasons,
-            "status": "assessed" if scenarios and evidence_coverage >= 0.65 else "insufficient_evidence",
+            "status": "assessed" if scenarios and evidence_coverage >= 0.65 and decision_context_complete and len(
+                {urlparse(x).hostname.lower() for x in valuation_sources}
+            ) >= 2 else "insufficient_evidence",
             "advisory_only": True,
         },
         "model_performance": {
@@ -138,7 +152,7 @@ def summarize_model_performance(outcomes: list[Any]) -> dict[str, Any]:
     resolved = [x for x in outcomes if x.directional_hit is not None]
     excess = [x.excess_return for x in outcomes if x.excess_return is not None]
     return {
-        "status": "measured",
+        "status": "measured" if len(outcomes) >= 30 else "insufficient_sample",
         "observations": len(outcomes),
         "directional_accuracy": sum(bool(x.directional_hit) for x in resolved) / len(resolved) if resolved else None,
         "avg_excess_return": sum(excess) / len(excess) if excess else None,
