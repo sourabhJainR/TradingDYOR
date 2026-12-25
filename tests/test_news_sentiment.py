@@ -231,6 +231,7 @@ def test_news_articles_expose_independent_provenance_and_event_context():
     assert article["event_id"]
     assert article["severity"] == "high"
     assert "legal_liabilities" in article["affected_metrics"]
+    assert article["thesis_impacts"]
 
 
 

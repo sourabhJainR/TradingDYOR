@@ -145,18 +145,25 @@ def _sentiment(articles: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _event_details(event_type: str) -> tuple[str, list[str]]:
+def _event_details(event_type: str) -> tuple[str, list[str], list[str]]:
     details = {
-        "earnings": ("high", ["revenue_growth", "earnings_growth", "margins", "guidance"]),
-        "merger_acquisition": ("high", ["cash_flow", "debt_to_equity", "share_count", "valuation"]),
-        "legal_regulatory": ("high", ["revenue_growth", "margins", "cash_flow", "legal_liabilities"]),
-        "product_contract": ("medium", ["revenue_growth", "backlog", "margins"]),
-        "leadership": ("medium", ["strategy_execution", "capital_allocation"]),
-        "cybersecurity": ("high", ["revenue_growth", "margins", "legal_liabilities"]),
-        "capital_allocation": ("medium", ["cash_flow", "debt_to_equity", "share_count"]),
-        "general": ("unclassified", []),
+        "earnings": ("high", ["revenue_growth", "earnings_growth", "margins", "guidance"],
+                     ["Reassess revenue growth, earnings and margin assumptions."]),
+        "merger_acquisition": ("high", ["cash_flow", "debt_to_equity", "share_count", "valuation"],
+                               ["Reassess financing, dilution, cash-flow and valuation assumptions."]),
+        "legal_regulatory": ("high", ["revenue_growth", "margins", "cash_flow", "legal_liabilities"],
+                             ["Reassess legal liabilities, operating restrictions and margin assumptions."]),
+        "product_contract": ("medium", ["revenue_growth", "backlog", "margins"],
+                             ["Reassess contract conversion, backlog and margin assumptions."]),
+        "leadership": ("medium", ["strategy_execution", "capital_allocation"],
+                       ["Reassess execution and capital-allocation assumptions."]),
+        "cybersecurity": ("high", ["revenue_growth", "margins", "legal_liabilities"],
+                          ["Reassess disruption, remediation cost and legal-liability assumptions."]),
+        "capital_allocation": ("medium", ["cash_flow", "debt_to_equity", "share_count"],
+                               ["Reassess cash-flow, debt and share-count assumptions."]),
+        "general": ("unclassified", [], []),
     }
-    return details.get(event_type, ("unclassified", []))
+    return details.get(event_type, ("unclassified", [], []))
 
 
 def _story(
@@ -177,7 +184,7 @@ def _story(
     domain = publisher_domain.strip().lower().removeprefix("www.") or _domain(url)
     story_id = _story_key(title, url)
     event_type = _event_type(title)
-    severity, affected_metrics = _event_details(event_type)
+    severity, affected_metrics, thesis_impacts = _event_details(event_type)
     content_hash = hashlib.sha256(title.casefold().encode("utf-8")).hexdigest()
     return {
         "story_id": story_id,
@@ -200,6 +207,7 @@ def _story(
         "event_type": event_type,
         "severity": severity,
         "affected_metrics": affected_metrics,
+        "thesis_impacts": thesis_impacts,
         "tone": tone,
         "duplicate_count": 1,
     }
