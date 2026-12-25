@@ -128,6 +128,20 @@ def _sentiment(articles: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _event_details(event_type: str) -> tuple[str, list[str]]:
+    details = {
+        "earnings": ("high", ["revenue_growth", "earnings_growth", "margins", "guidance"]),
+        "merger_acquisition": ("high", ["cash_flow", "debt_to_equity", "share_count", "valuation"]),
+        "legal_regulatory": ("high", ["revenue_growth", "margins", "cash_flow", "legal_liabilities"]),
+        "product_contract": ("medium", ["revenue_growth", "backlog", "margins"]),
+        "leadership": ("medium", ["strategy_execution", "capital_allocation"]),
+        "cybersecurity": ("high", ["revenue_growth", "margins", "legal_liabilities"]),
+        "capital_allocation": ("medium", ["cash_flow", "debt_to_equity", "share_count"]),
+        "general": ("unclassified", []),
+    }
+    return details.get(event_type, ("unclassified", []))
+
+
 def _story(
     *,
     title: str,
@@ -144,8 +158,13 @@ def _story(
     if not title or not url.startswith(("https://", "http://")):
         return None
     domain = publisher_domain.strip().lower().removeprefix("www.") or _domain(url)
+    story_id = _story_key(title, url)
+    event_type = _event_type(title)
+    severity, affected_metrics = _event_details(event_type)
+    content_hash = hashlib.sha256(title.casefold().encode("utf-8")).hexdigest()
     return {
-        "story_id": _story_key(title, url),
+        "story_id": story_id,
+        "event_id": hashlib.sha256(f"{event_type}|{story_id}".encode("utf-8")).hexdigest()[:24],
         "title": title,
         "url": url,
         "publisher": publisher.strip() or domain,
@@ -153,8 +172,16 @@ def _story(
         "source_urls": [url],
         "source_providers": [provider],
         "publish_time": published_at,
+        "published_at": published_at,
         "seen_at": seen_at,
-        "event_type": _event_type(title),
+        "observed_at": seen_at,
+        "available_at": published_at or seen_at,
+        "retrieved_at": None,
+        "content_hash": content_hash,
+        "extraction_version": "news-v2",
+        "event_type": event_type,
+        "severity": severity,
+        "affected_metrics": affected_metrics,
         "tone": tone,
         "duplicate_count": 1,
     }
@@ -170,8 +197,14 @@ def _merge_story(grouped: dict[str, dict[str, Any]], article: dict[str, Any]) ->
         current[field] = sorted(set(current.get(field, [])) | set(article.get(field, [])))
     if not current.get("publish_time") and article.get("publish_time"):
         current["publish_time"] = article["publish_time"]
+    if not current.get("published_at") and article.get("published_at"):
+        current["published_at"] = article["published_at"]
     if not current.get("seen_at") and article.get("seen_at"):
         current["seen_at"] = article["seen_at"]
+    if not current.get("observed_at") and article.get("observed_at"):
+        current["observed_at"] = article["observed_at"]
+    if not current.get("available_at") and article.get("available_at"):
+        current["available_at"] = article["available_at"]
     if current.get("tone") is None and article.get("tone") is not None:
         current["tone"] = article["tone"]
     current["publisher_count"] = len(current["publisher_domains"])
@@ -310,6 +343,7 @@ def fetch_company_news(
     )[:bounded_limit]
     for article in articles:
         article["publisher_count"] = len(article["publisher_domains"])
+        article["retrieved_at"] = retrieved_at
 
     statuses = [result["status"] for result in provider_results.values()]
     failed_count = statuses.count("unavailable")

@@ -209,3 +209,25 @@ def test_oversized_google_news_response_fails_closed():
     assert result["status"] == "unavailable"
     assert result["providers"][0]["error_type"] == "ValueError"
     assert result["articles"] == []
+
+
+
+def test_news_articles_expose_independent_provenance_and_event_context():
+    session = _Session({"articles": [{
+        "title": "Acme faces antitrust investigation",
+        "url": "https://regulator.example/story",
+        "domain": "regulator.example",
+        "seendate": "20261030T130000Z",
+        "tone": -4.0,
+    }]})
+    result = fetch_company_news("ACME", session=session, include_google_news=False)
+    article = result["articles"][0]
+    assert article["published_at"] is None
+    assert article["observed_at"] == "2026-10-30T13:00:00+00:00"
+    assert article["available_at"] == article["observed_at"]
+    assert article["retrieved_at"] == result["retrieved_at"]
+    assert len(article["content_hash"]) == 64
+    assert article["extraction_version"] == "news-v2"
+    assert article["event_id"]
+    assert article["severity"] == "high"
+    assert "legal_liabilities" in article["affected_metrics"]
