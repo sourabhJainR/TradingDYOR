@@ -164,6 +164,21 @@ def run_cycle(
         )
         for market in markets
     ]
+    universe_archives = []
+    if os.environ.get("TRADINGDYOR_ARCHIVE_UNIVERSES", "false").strip().lower() in {"1", "true", "yes"}:
+        from .universe import UniverseProvider
+        from .universe_history import UniverseHistoryStore
+        history_path = os.environ.get("TRADINGDYOR_UNIVERSE_HISTORY_DB", ".tradingdyor/universe_history.sqlite")
+        for market in sorted(selected_markets):
+            current_universe = UniverseProvider().load(market, refresh=False)
+            if current_universe.get("status") != "available":
+                universe_archives.append({"market": market, "status": current_universe.get("status", "unavailable")})
+                continue
+            history_store = UniverseHistoryStore(history_path)
+            try:
+                universe_archives.append(history_store.record(market, current_universe))
+            finally:
+                history_store.close()
     statuses = [row["status"] for row in results]
     saved_screener_results = []
     for saved in store.list_screeners()[:10]:
@@ -215,7 +230,15 @@ def run_cycle(
             else "available"
         )
     alert_results = store.evaluate_alerts(watchlist_snapshots)
-    if watchlist_errors or alert_results["unavailable"]:
+    from .webhook_delivery import WebhookOutbox
+    outbox_path = os.environ.get("TRADINGDYOR_ALERT_OUTBOX_DB", str(store.path.parent / "alert_outbox.sqlite"))
+    outbox = WebhookOutbox(outbox_path)
+    try:
+        queued_alerts = outbox.enqueue(alert_results["triggered"])
+        alert_delivery = outbox.deliver_due()
+    finally:
+        outbox.close()
+    if watchlist_errors or alert_results["unavailable"] or alert_delivery["status"] == "partial":
         statuses.append("partial")
     overall = "unavailable" if not statuses or all(x == "unavailable" for x in statuses) else (
         "available" if all(x == "available" for x in statuses) else "partial"
@@ -226,10 +249,12 @@ def run_cycle(
         "revision": os.environ.get("GITHUB_SHA", "local"),
         "status": overall,
         "markets": results,
+        "universe_archives": universe_archives,
         "saved_screeners": saved_screener_results,
         "watchlists": watchlist_results,
         "watchlist_errors": watchlist_errors,
         "alert_evaluation": alert_results,
+        "alert_delivery": {**alert_delivery, "queued": queued_alerts},
         "safety": {
             "advisory_only": True,
             "automated_trading": False,

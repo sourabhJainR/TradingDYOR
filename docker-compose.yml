@@ -7,6 +7,9 @@ services:
     environment:
       TRADINGDYOR_PIT_DB: /app/.tradingdyor/point_in_time.sqlite
       TRADINGDYOR_PRODUCT_DB: /app/.tradingdyor/product.sqlite
+      TRADINGDYOR_ALERT_OUTBOX_DB: /app/.tradingdyor/alert_outbox.sqlite
+      TRADINGDYOR_ALERT_WEBHOOK_URL: ${TRADINGDYOR_ALERT_WEBHOOK_URL:-}
+      TRADINGDYOR_ALERT_WEBHOOK_SECRET: ${TRADINGDYOR_ALERT_WEBHOOK_SECRET:-}
     volumes:
       - tradingdyor_state:/app/.tradingdyor
 
@@ -16,6 +19,11 @@ services:
     environment:
       TRADINGDYOR_PIT_DB: /app/.tradingdyor/point_in_time.sqlite
       TRADINGDYOR_PRODUCT_DB: /app/.tradingdyor/product.sqlite
+      TRADINGDYOR_UNIVERSE_HISTORY_DB: /app/.tradingdyor/universe_history.sqlite
+      TRADINGDYOR_ARCHIVE_UNIVERSES: "true"
+      TRADINGDYOR_ALERT_OUTBOX_DB: /app/.tradingdyor/alert_outbox.sqlite
+      TRADINGDYOR_ALERT_WEBHOOK_URL: ${TRADINGDYOR_ALERT_WEBHOOK_URL:-}
+      TRADINGDYOR_ALERT_WEBHOOK_SECRET: ${TRADINGDYOR_ALERT_WEBHOOK_SECRET:-}
     volumes:
       - tradingdyor_state:/app/.tradingdyor
       - ./artifacts:/app/artifacts

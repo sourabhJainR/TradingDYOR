@@ -53,6 +53,8 @@ jobs:
             artifacts/autonomous-research.json
             .tradingdyor/point_in_time.sqlite
             .tradingdyor/product.sqlite
+            .tradingdyor/universe_history.sqlite
+            .tradingdyor/alert_outbox.sqlite
             .tradingdyor/outcomes.json
             .tradingdyor/policy.json
           if-no-files-found: warn
