@@ -235,7 +235,13 @@ class ProductStore:
         company_as_of = company.get("as_of") if isinstance(company, dict) else None
         as_of = payload.get("as_of") or company_as_of or _now()
         if not isinstance(as_of, str):
+            if not hasattr(as_of, "isoformat"):
+                raise ValueError("snapshot as_of must be an ISO timestamp")
             as_of = as_of.isoformat()
+        try:
+            datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("snapshot as_of must be an ISO timestamp") from exc
         with self._connection() as con:
             con.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?,?)",
                         (symbol, as_of, json.dumps(payload, sort_keys=True, default=str)))

@@ -57,3 +57,19 @@ def test_model_performance_never_returns_investment_action():
     result = summarize_model_performance([])
     assert result["status"] == "insufficient_sample"
     assert result["investment_recommendation"] is None
+
+
+
+def test_investment_view_requires_independent_domains_and_thesis_context():
+    now = datetime.now(timezone.utc).isoformat()
+    result = build_investment_view(
+        ticker="MSFT", current_price=100, currency="USD", evidence_coverage=0.9,
+        price_as_of=now, horizon_months=12,
+        valuation={"cases":{
+            "bear":{"fair_value":80,"assumptions":["Downside"]},
+            "base":{"fair_value":130,"assumptions":["Base"]},
+            "bull":{"fair_value":160,"assumptions":["Upside"]}},
+            "sources":["https://example.com/valuation","https://www.example.com/filing"]},
+        risks=["Risk"], catalysts=["Catalyst"], invalidation=["Invalidation"])
+    assert result["investment_assessment"]["action"] == "HOLD"
+    assert result["investment_assessment"]["status"] == "insufficient_evidence"

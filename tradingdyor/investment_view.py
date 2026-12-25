@@ -84,7 +84,7 @@ def build_investment_view(
             x for x in sources
             if isinstance(x, str) and urlparse(x).scheme == "https" and urlparse(x).hostname
         ]
-        source_domains = {urlparse(x).hostname.lower() for x in valuation_sources}
+        source_domains = {urlparse(x).hostname.lower().removeprefix("www.") for x in valuation_sources}
         valid_valuation = valid_valuation and len(source_domains) >= 2
         if valid_valuation and not cases["bear"]["fair_value"] <= cases["base"]["fair_value"] <= cases["bull"]["fair_value"]:
             raise ValueError("fair values must satisfy bear <= base <= bull")
@@ -113,7 +113,7 @@ def build_investment_view(
         base_return = scenarios["base"]["return"]
         bear_return = scenarios["bear"]["return"]
         if evidence_coverage >= 0.65 and decision_context_complete and len(
-            {urlparse(x).hostname.lower() for x in valuation_sources}
+            {urlparse(x).hostname.lower().removeprefix("www.") for x in valuation_sources}
         ) >= 2:
             if base_return >= 0.20 and bear_return > -0.35:
                 action = "BUY"
@@ -144,7 +144,7 @@ def build_investment_view(
             "thesis_invalidation": invalidation or [],
             "reasons": reasons,
             "status": "assessed" if scenarios and evidence_coverage >= 0.65 and decision_context_complete and len(
-                {urlparse(x).hostname.lower() for x in valuation_sources}
+                {urlparse(x).hostname.lower().removeprefix("www.") for x in valuation_sources}
             ) >= 2 else "insufficient_evidence",
             "advisory_only": True,
         },
