@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 from .api import research_brief
 from .universe import screen_universe
+from .product import ProductStore
 
 PAGE_SIZE = 12
 SUPPORTED_MARKETS = ("US", "INDIA")
@@ -29,6 +30,7 @@ def run_market(
     brief_limit: int = 4,
     screen_fn: Callable[..., dict[str, Any]] = screen_universe,
     brief_fn: Callable[..., dict[str, Any]] = research_brief,
+    filters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     market = market.strip().upper()
     if market not in SUPPORTED_MARKETS:
@@ -51,13 +53,17 @@ def run_market(
     while offset < max_candidates:
         page_limit = min(PAGE_SIZE, max_candidates - offset)
         try:
-            page = screen_fn(market, offset=offset, limit=page_limit, timeout_seconds=15.0, filters={})
+            page = screen_fn(
+                market, offset=offset, limit=page_limit, timeout_seconds=15.0,
+                filters=filters or {},
+            )
         except Exception as exc:
             errors.append({"stage": "screen", "error_type": type(exc).__name__})
             break
 
         status = str(page.get("status", "unavailable"))
         page_statuses.append(status)
+        scanned_count += int(page.get("page_size") or len(page.get("included") or []) + len(page.get("excluded") or []))
         candidate_count = max(candidate_count, int(page.get("candidate_count") or 0))
         universe_fetched_at = page.get("universe_fetched_at") or universe_fetched_at
         universe_sources = list(dict.fromkeys(universe_sources + list(page.get("universe_sources") or [])))
@@ -110,7 +116,7 @@ def run_market(
         "status": status,
         "universe": {
             "candidate_count": candidate_count,
-            "scanned_count": min(offset, max_candidates),
+            "scanned_count": min(scanned_count, max_candidates),
             "included_count": len(candidates),
             "excluded_count": exclusions,
             "failed_candidate_count": failed_candidate_count,
@@ -143,7 +149,9 @@ def run_cycle(
     brief_limit: int = 4,
     screen_fn: Callable[..., dict[str, Any]] = screen_universe,
     brief_fn: Callable[..., dict[str, Any]] = research_brief,
+    product_store: ProductStore | None = None,
 ) -> dict[str, Any]:
+    store = product_store or ProductStore()
     results = [
         run_market(
             market,
@@ -155,6 +163,48 @@ def run_cycle(
         for market in markets
     ]
     statuses = [row["status"] for row in results]
+    saved_screener_results = []
+    for saved in store.list_screeners()[:10]:
+        if saved["market"] not in markets:
+            continue
+        result = run_market(
+            saved["market"], max_candidates=max_candidates, brief_limit=brief_limit,
+            screen_fn=screen_fn, brief_fn=brief_fn, filters=saved["filters"],
+        )
+        saved_screener_results.append({"name": saved["name"], **result})
+        statuses.append(result["status"])
+
+    watchlist_results = []
+    watchlist_snapshots: dict[str, dict[str, Any]] = {}
+    watchlist_errors = []
+    remaining_watchlist_budget = 30
+    for watchlist in store.list_watchlists():
+        if remaining_watchlist_budget <= 0:
+            break
+        selected = watchlist["tickers"][:remaining_watchlist_budget]
+        remaining_watchlist_budget -= len(selected)
+        researched = {}
+        for ticker in selected:
+            try:
+                brief = brief_fn(ticker, timespan="7d")
+                if not isinstance(brief, dict):
+                    raise ValueError("brief provider returned an invalid response")
+                store.save_snapshot(ticker, brief)
+                researched[ticker] = {
+                    "status": (brief.get("research") or {}).get("status", "unavailable"),
+                    "brief": brief,
+                }
+                fundamentals = brief.get("fundamentals")
+                if isinstance(fundamentals, dict):
+                    watchlist_snapshots[ticker] = fundamentals
+            except Exception as exc:
+                watchlist_errors.append({"watchlist": watchlist["name"], "ticker": ticker,
+                                         "error_type": type(exc).__name__})
+                researched[ticker] = {"status": "unavailable"}
+        watchlist_results.append({"name": watchlist["name"], "results": researched})
+    alert_results = store.evaluate_alerts(watchlist_snapshots)
+    if watchlist_errors or alert_results["unavailable"]:
+        statuses.append("partial")
     overall = "unavailable" if not statuses or all(x == "unavailable" for x in statuses) else (
         "available" if all(x == "available" for x in statuses) else "partial"
     )
@@ -164,6 +214,10 @@ def run_cycle(
         "revision": os.environ.get("GITHUB_SHA", "local"),
         "status": overall,
         "markets": results,
+        "saved_screeners": saved_screener_results,
+        "watchlists": watchlist_results,
+        "watchlist_errors": watchlist_errors,
+        "alert_evaluation": alert_results,
         "safety": {
             "advisory_only": True,
             "automated_trading": False,

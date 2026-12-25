@@ -71,3 +71,26 @@ def test_report_explicitly_separates_investment_assessment_from_model_performanc
     metrics = summarize_model_performance([])
     assert metrics["investment_recommendation"] is None
     assert metrics["status"] == "insufficient_sample"
+
+
+
+def test_cycle_runs_saved_screener_watchlist_and_alerts(tmp_path):
+    from tradingdyor.product import ProductStore
+    store = ProductStore(tmp_path / "product.sqlite")
+    store.save_screener("Quality", "US", {"min_roe": 0.15})
+    store.save_watchlist("Core", ["AAA"])
+    store.add_alert("Price alert", "AAA", "price", "gt", 50)
+    calls = []
+    def screen(market, **kwargs):
+        calls.append(kwargs["filters"])
+        return {"status": "available", "candidate_count": 1, "page_size": 1,
+                "next_offset": 1, "included": [{"ticker": "BBB", "snapshot": {"market_cap": 1}}],
+                "excluded": []}
+    def brief(ticker, **_kwargs):
+        return {"research": {"status": "complete"}, "fundamentals": {"price": 60}}
+    result = run_cycle(["US"], max_candidates=1, brief_limit=1,
+                       screen_fn=screen, brief_fn=brief, product_store=store)
+    assert calls == [{}, {"min_roe": 0.15}]
+    assert result["saved_screeners"][0]["name"] == "Quality"
+    assert result["watchlists"][0]["name"] == "Core"
+    assert result["alert_evaluation"]["triggered"][0]["ticker"] == "AAA"
