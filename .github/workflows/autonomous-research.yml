@@ -1,0 +1,59 @@
+name: Autonomous TradingDYOR research
+
+on:
+  schedule:
+    - cron: "30 18 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      max_candidates:
+        description: Maximum exchange candidates to inspect per market (1-120)
+        required: false
+        default: "24"
+      brief_limit:
+        description: Maximum full briefs per market (1-12)
+        required: false
+        default: "4"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autonomous-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install TradingDYOR
+        run: python -m pip install -e .
+      - name: Run bounded US and India research cycle
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          TRADINGDYOR_PIT_DB: .tradingdyor/point_in_time.sqlite
+          TRADINGDYOR_PRODUCT_DB: .tradingdyor/product.sqlite
+        run: |
+          python scripts/autonomous_research.py \
+            --markets US,INDIA \
+            --max-candidates "${{ inputs.max_candidates || '24' }}" \
+            --brief-limit "${{ inputs.brief_limit || '4' }}" \
+            --output artifacts/autonomous-research.json
+      - name: Upload dated research evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonomous-research-${{ github.run_id }}
+          path: |
+            artifacts/autonomous-research.json
+            .tradingdyor/point_in_time.sqlite
+            .tradingdyor/product.sqlite
+            .tradingdyor/outcomes.json
+            .tradingdyor/policy.json
+          if-no-files-found: warn
+          retention-days: 30

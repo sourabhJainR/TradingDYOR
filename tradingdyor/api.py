@@ -30,6 +30,8 @@ from .macro_intelligence import macro_state
 from .regime_intelligence import EventMemory
 from .event_intelligence import build_forecast, extract_event_candidates
 from .advance_tax import from_official_observation, official_source_status, tax_calendar, AdvanceTaxMemory
+from .product import ProductStore
+from .investment_view import build_investment_view, summarize_model_performance
 
 from .research_graph import ResearchGraph
 from .orchestrator import ResearchOrchestrator
@@ -229,8 +231,9 @@ def _persist_brief_observations(ticker, snapshot, events, news):
                     continue
                 providers = article.get("source_providers", [])
                 source = "+".join(str(item) for item in providers) or "news"
-                published_at = _source_datetime(article.get("publish_time"))
-                observed_at = _source_datetime(article.get("seen_at"))
+                published_at = _source_datetime(article.get("published_at") or article.get("publish_time"))
+                observed_at = _source_datetime(article.get("observed_at") or article.get("seen_at"))
+                available_at = _source_datetime(article.get("available_at"))
                 story_id = str(article.get("story_id") or "")
                 identity = story_id or hashlib.sha256(url.encode("utf-8")).hexdigest()
                 record(Observation(
@@ -240,12 +243,13 @@ def _persist_brief_observations(ticker, snapshot, events, news):
                     value=str(article.get("title") or ""),
                     source=source,
                     source_url=url,
+                    available_at=available_at,
                     published_at=published_at,
                     observed_at=observed_at,
-                    retrieved_at=news_retrieved_at or now,
+                    retrieved_at=_source_datetime(article.get("retrieved_at")) or news_retrieved_at or now,
                     provider=source,
-                    content_digest=identity,
-                    extraction_version="brief-v1",
+                    content_digest=str(article.get("content_hash") or identity),
+                    extraction_version=str(article.get("extraction_version") or "brief-v1"),
                 ))
         finally:
             store.close()
@@ -276,7 +280,7 @@ def research_brief(ticker: str, timespan: str = "7d"):
     brief_collectors = dict(COLLECTORS)
     brief_collectors["news"] = lambda value: COLLECTORS["news"](value, timespan=timespan)
     try:
-        run = ResearchOrchestrator(fabric).run(symbol, brief_collectors)
+        run = ResearchOrchestrator(fabric, outcome_memory=outcomes).run(symbol, brief_collectors)
     except Exception as exc:
         raise HTTPException(502, f"research graph unavailable: {type(exc).__name__}")
     nodes = run.graph.get("nodes", {}) if isinstance(run.graph, dict) else {}
@@ -365,6 +369,8 @@ def research_brief(ticker: str, timespan: str = "7d"):
             "retrieved_at": snapshot.get("retrieved_at"),
         },
         "recommendation": decision,
+        "recommendation_type": "research_model_signal_not_investment_assessment",
+        "investment_assessment": None,
         "fundamentals": snapshot,
         "events": {
             "filings": node_result("filings"),
@@ -649,5 +655,218 @@ def research_graph_plan(ticker: str):
 
 @app.get("/research/run/{ticker}")
 def research_run(ticker: str):
-    run = ResearchOrchestrator(fabric).run(ticker.upper(), COLLECTORS)
+    run = ResearchOrchestrator(fabric, outcome_memory=outcomes).run(ticker.upper(), COLLECTORS)
     return run.__dict__
+
+
+def _product_store():
+    return ProductStore()
+
+
+@app.get("/product/watchlists")
+def product_watchlists():
+    return {"watchlists": _product_store().list_watchlists()}
+
+
+@app.post("/product/watchlists")
+def save_product_watchlist(payload: dict):
+    try:
+        return _product_store().save_watchlist(payload.get("name"), payload.get("tickers"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/product/watchlists/{name}")
+def delete_product_watchlist(name: str):
+    if not _product_store().delete_watchlist(name):
+        raise HTTPException(404, "watchlist not found")
+    return {"deleted": True, "name": name}
+
+
+@app.get("/product/screeners")
+def product_screeners():
+    return {"screeners": _product_store().list_screeners()}
+
+
+@app.post("/product/screeners")
+def save_product_screener(payload: dict):
+    try:
+        return _product_store().save_screener(
+            payload.get("name"), payload.get("market", "US"), payload.get("filters", {})
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/product/screeners/{name}")
+def delete_product_screener(name: str):
+    if not _product_store().delete_screener(name):
+        raise HTTPException(404, "screener not found")
+    return {"deleted": True, "name": name}
+
+
+@app.get("/product/alerts")
+def product_alerts():
+    return {"alerts": _product_store().list_alerts()}
+
+
+@app.post("/product/alerts")
+def create_product_alert(payload: dict):
+    try:
+        return _product_store().add_alert(
+            payload.get("name"), payload.get("ticker"), payload.get("metric"),
+            payload.get("operator"), payload.get("threshold"),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/product/alerts/evaluate")
+def evaluate_product_alerts(payload: dict):
+    try:
+        return _product_store().evaluate_alerts(payload.get("snapshots", {}))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/product/compare")
+def compare_product_tickers(payload: dict):
+    try:
+        tickers = ProductStore._tickers(payload.get("tickers"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if len(tickers) > 10:
+        raise HTTPException(400, "compare at most 10 tickers per request")
+    store = _product_store()
+    results, errors = {}, []
+    for symbol in tickers:
+        try:
+            brief = research_brief(symbol)
+            store.save_snapshot(symbol, brief)
+            results[symbol] = brief
+        except Exception as exc:
+            errors.append({"ticker": symbol, "status": "unavailable",
+                           "error_type": type(exc).__name__})
+    return {"tickers": tickers, "results": results, "errors": errors,
+            "investment_ranking": None,
+            "note": "Comparison is evidence-led; no composite Buy ranking is inferred."}
+
+
+@app.get("/product/compare/saved")
+def compare_saved_product_tickers(tickers: str):
+    try:
+        return _product_store().compare_snapshots([x.strip() for x in tickers.split(",") if x.strip()])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/product/performance")
+def product_model_performance():
+    return {"model_performance": summarize_model_performance(outcomes.outcomes),
+            "calibration": outcomes.calibration_stats(),
+            "investment_assessment": None}
+
+
+@app.post("/product/investment-assessment")
+def product_investment_assessment(payload: dict):
+    try:
+        if not isinstance(payload.get("ticker"), str):
+            raise ValueError("ticker must be a string")
+        return build_investment_view(
+            ticker=payload["ticker"],
+            current_price=payload.get("current_price"),
+            currency=payload.get("currency"),
+            evidence_coverage=float(payload.get("evidence_coverage", 0.0)),
+            price_as_of=payload.get("price_as_of"),
+            valuation=payload.get("valuation"),
+            horizon_months=int(payload.get("horizon_months", 12)),
+            risks=payload.get("risks"),
+            catalysts=payload.get("catalysts"),
+            invalidation=payload.get("invalidation"),
+            contradictions=payload.get("contradictions"),
+        )
+    except KeyError as exc:
+        raise HTTPException(400, f"missing required field: {exc.args[0]}")
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/product/export/{ticker}")
+def export_product_brief(ticker: str):
+    symbol = ticker.strip().upper()
+    try:
+        brief = research_brief(symbol)
+        stored = _product_store().save_snapshot(symbol, brief)
+        return {"exported_at": datetime.now(timezone.utc).isoformat(),
+                "snapshot": stored, "report": brief}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"brief export unavailable: {type(exc).__name__}")
+
+
+
+@app.post("/product/screeners/{name}/run")
+def run_saved_product_screener(name: str, offset: int = 0, limit: int = 12):
+    if offset < 0 or not 1 <= limit <= 12:
+        raise HTTPException(400, "offset must be non-negative and limit must be 1 to 12")
+    saved = _product_store().get_screener(name)
+    if saved is None:
+        raise HTTPException(404, "screener not found")
+    from .universe import screen_universe
+    try:
+        return screen_universe(
+            saved["market"], offset=offset, limit=limit,
+            timeout_seconds=12.0, filters=saved["filters"],
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except OSError as exc:
+        raise HTTPException(503, f"screener unavailable: {type(exc).__name__}")
+
+
+@app.post("/product/watchlists/{name}/research")
+def research_product_watchlist(name: str):
+    watchlist = next((x for x in _product_store().list_watchlists() if x["name"] == name), None)
+    if watchlist is None:
+        raise HTTPException(404, "watchlist not found")
+    if len(watchlist["tickers"]) > 30:
+        raise HTTPException(400, "research a maximum of 30 watchlist tickers per run")
+    results, errors, snapshots = {}, [], {}
+    store = _product_store()
+    for symbol in watchlist["tickers"]:
+        try:
+            brief = research_brief(symbol)
+            store.save_snapshot(symbol, brief)
+            results[symbol] = brief
+            research_status = (brief.get("research") or {}).get("status", "unavailable")
+            fundamentals = brief.get("fundamentals") or {}
+            if research_status == "complete" and isinstance(fundamentals, dict):
+                snapshots[symbol] = dict(fundamentals)
+                evidence = brief.get("evidence") or {}
+                if evidence.get("coverage") is not None:
+                    snapshots[symbol]["evidence_coverage"] = evidence["coverage"]
+            else:
+                errors.append({"ticker": symbol, "status": research_status})
+        except Exception as exc:
+            errors.append({"ticker": symbol, "status": "unavailable",
+                           "error_type": type(exc).__name__})
+    alert_result = store.evaluate_alerts(snapshots)
+    return {"watchlist": name, "results": results, "errors": errors,
+            "alerts": alert_result, "automated_trading": False}
+
+
+@app.delete("/product/alerts/{alert_id}")
+def delete_product_alert(alert_id: int):
+    if not _product_store().delete_alert(alert_id):
+        raise HTTPException(404, "alert not found")
+    return {"deleted": True, "id": alert_id}
+
+
+@app.patch("/product/alerts/{alert_id}")
+def update_product_alert(alert_id: int, payload: dict):
+    if not isinstance(payload.get("enabled"), bool):
+        raise HTTPException(400, "enabled must be a boolean")
+    if not _product_store().set_alert_enabled(alert_id, payload["enabled"]):
+        raise HTTPException(404, "alert not found")
+    return {"updated": True, "id": alert_id, "enabled": payload["enabled"]}

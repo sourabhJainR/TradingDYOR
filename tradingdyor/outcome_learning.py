@@ -24,6 +24,9 @@ class DecisionEpisode:
     sources: tuple[str, ...]
     capabilities: tuple[str, ...]
     verification_depth: float
+    market: str = "unknown"
+    sector: str = "unknown"
+    market_cap_bucket: str = "unknown"
 
 
 @dataclass(frozen=True)
@@ -135,17 +138,18 @@ class OutcomeMemory:
         """
         result: dict[str, dict[str, dict[str, float]]] = {}
         episodes = {x.id: x for x in self.episodes}
-        for dimension in ("strategies", "sources", "capabilities"):
+        for dimension in ("strategies", "sources", "capabilities", "market", "sector", "market_cap_bucket"):
             buckets: dict[str, list[Outcome]] = {}
             for outcome in self.outcomes:
                 episode = episodes.get(outcome.episode_id)
                 if not episode:
                     continue
-                names = (
-                    episode.strategy_scores.keys()
-                    if dimension == "strategies"
-                    else getattr(episode, dimension)
-                )
+                if dimension == "strategies":
+                    names = episode.strategy_scores.keys()
+                elif dimension in {"sources", "capabilities"}:
+                    names = getattr(episode, dimension)
+                else:
+                    names = (getattr(episode, dimension) or "unknown",)
                 for name in names:
                     buckets.setdefault(str(name), []).append(outcome)
 
@@ -279,3 +283,30 @@ def evaluate_episode(episode: DecisionEpisode, benchmark: str | None = "^GSPC") 
 def stable_episode_id(ticker: str, decision_at: str) -> str:
     import hashlib
     return hashlib.sha256(f"{ticker.upper()}|{decision_at}".encode()).hexdigest()[:20]
+
+
+
+def classify_market_cap_bucket(market_cap: float | None, currency: str | None) -> str:
+    if market_cap is None:
+        return "unknown"
+    try:
+        value = float(market_cap)
+    except (TypeError, ValueError):
+        return "unknown"
+    if not math.isfinite(value) or value <= 0:
+        return "unknown"
+    # Native-currency thresholds: USD buckets and INR buckets are not mixed.
+    thresholds = (
+        (300_000_000, 2_000_000_000, 10_000_000_000, 200_000_000_000)
+        if (currency or "").upper() == "USD"
+        else (5_000_000_000, 200_000_000_000, 1_000_000_000_000, 20_000_000_000_000)
+        if (currency or "").upper() == "INR"
+        else None
+    )
+    if thresholds is None:
+        return "unknown"
+    labels = ("micro", "small", "mid", "large", "mega")
+    for threshold, label in zip(thresholds, labels):
+        if value < threshold:
+            return label
+    return "mega"

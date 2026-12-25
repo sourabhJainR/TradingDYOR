@@ -1,0 +1,35 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      TRADINGDYOR_PIT_DB: /app/.tradingdyor/point_in_time.sqlite
+      TRADINGDYOR_PRODUCT_DB: /app/.tradingdyor/product.sqlite
+    volumes:
+      - tradingdyor_state:/app/.tradingdyor
+
+  research:
+    build: .
+    profiles: ["scheduled"]
+    environment:
+      TRADINGDYOR_PIT_DB: /app/.tradingdyor/point_in_time.sqlite
+      TRADINGDYOR_PRODUCT_DB: /app/.tradingdyor/product.sqlite
+    volumes:
+      - tradingdyor_state:/app/.tradingdyor
+      - ./artifacts:/app/artifacts
+    command:
+      - python
+      - scripts/autonomous_research.py
+      - --markets
+      - US,INDIA
+      - --max-candidates
+      - "24"
+      - --brief-limit
+      - "4"
+      - --output
+      - artifacts/autonomous-research.json
+
+volumes:
+  tradingdyor_state:

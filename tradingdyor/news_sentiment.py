@@ -109,10 +109,25 @@ def _sentiment(articles: list[dict[str, Any]]) -> dict[str, Any]:
             "sample_count": len(observations),
             "publisher_count": len(publishers),
             "dispersion": None,
+            "publisher_tone_range": None,
+            "publisher_disagreement": "unscored",
             "confidence": 0.0,
             "reason": "insufficient independent articles or publisher diversity",
         }
     tones = [tone for tone, _ in observations]
+    publisher_tones: dict[str, list[float]] = {}
+    for tone, domains in observations:
+        for domain in domains:
+            if domain:
+                publisher_tones.setdefault(domain, []).append(tone)
+    publisher_means = [mean(values) for values in publisher_tones.values()]
+    publisher_tone_range = max(publisher_means) - min(publisher_means) if len(publisher_means) > 1 else None
+    publisher_disagreement = (
+        "high" if publisher_tone_range is not None and publisher_tone_range >= 10
+        else "moderate" if publisher_tone_range is not None and publisher_tone_range >= 5
+        else "low" if publisher_tone_range is not None
+        else "unscored"
+    )
     dispersion = pstdev(tones) if len(tones) > 1 else 0.0
     confidence = min(1.0, len(tones) / 15.0) * min(1.0, len(publishers) / 5.0)
     confidence *= max(0.0, 1.0 - min(1.0, dispersion / 40.0) * 0.5)
@@ -123,9 +138,32 @@ def _sentiment(articles: list[dict[str, Any]]) -> dict[str, Any]:
         "sample_count": len(tones),
         "publisher_count": len(publishers),
         "dispersion": round(dispersion, 3),
+        "publisher_tone_range": round(publisher_tone_range, 3) if publisher_tone_range is not None else None,
+        "publisher_disagreement": publisher_disagreement,
         "confidence": round(confidence, 3),
         "reason": None,
     }
+
+
+def _event_details(event_type: str) -> tuple[str, list[str], list[str]]:
+    details = {
+        "earnings": ("high", ["revenue_growth", "earnings_growth", "margins", "guidance"],
+                     ["Reassess revenue growth, earnings and margin assumptions."]),
+        "merger_acquisition": ("high", ["cash_flow", "debt_to_equity", "share_count", "valuation"],
+                               ["Reassess financing, dilution, cash-flow and valuation assumptions."]),
+        "legal_regulatory": ("high", ["revenue_growth", "margins", "cash_flow", "legal_liabilities"],
+                             ["Reassess legal liabilities, operating restrictions and margin assumptions."]),
+        "product_contract": ("medium", ["revenue_growth", "backlog", "margins"],
+                             ["Reassess contract conversion, backlog and margin assumptions."]),
+        "leadership": ("medium", ["strategy_execution", "capital_allocation"],
+                       ["Reassess execution and capital-allocation assumptions."]),
+        "cybersecurity": ("high", ["revenue_growth", "margins", "legal_liabilities"],
+                          ["Reassess disruption, remediation cost and legal-liability assumptions."]),
+        "capital_allocation": ("medium", ["cash_flow", "debt_to_equity", "share_count"],
+                               ["Reassess cash-flow, debt and share-count assumptions."]),
+        "general": ("unclassified", [], []),
+    }
+    return details.get(event_type, ("unclassified", [], []))
 
 
 def _story(
@@ -144,8 +182,13 @@ def _story(
     if not title or not url.startswith(("https://", "http://")):
         return None
     domain = publisher_domain.strip().lower().removeprefix("www.") or _domain(url)
+    story_id = _story_key(title, url)
+    event_type = _event_type(title)
+    severity, affected_metrics, thesis_impacts = _event_details(event_type)
+    content_hash = hashlib.sha256(title.casefold().encode("utf-8")).hexdigest()
     return {
-        "story_id": _story_key(title, url),
+        "story_id": story_id,
+        "event_id": hashlib.sha256(f"{event_type}|{story_id}".encode("utf-8")).hexdigest()[:24],
         "title": title,
         "url": url,
         "publisher": publisher.strip() or domain,
@@ -153,8 +196,18 @@ def _story(
         "source_urls": [url],
         "source_providers": [provider],
         "publish_time": published_at,
+        "published_at": published_at,
         "seen_at": seen_at,
-        "event_type": _event_type(title),
+        "observed_at": seen_at,
+        "available_at": published_at or seen_at,
+        "retrieved_at": None,
+        "content_hash": content_hash,
+        "content_hash_scope": "headline_only",
+        "extraction_version": "news-v2",
+        "event_type": event_type,
+        "severity": severity,
+        "affected_metrics": affected_metrics,
+        "thesis_impacts": thesis_impacts,
         "tone": tone,
         "duplicate_count": 1,
     }
@@ -170,8 +223,14 @@ def _merge_story(grouped: dict[str, dict[str, Any]], article: dict[str, Any]) ->
         current[field] = sorted(set(current.get(field, [])) | set(article.get(field, [])))
     if not current.get("publish_time") and article.get("publish_time"):
         current["publish_time"] = article["publish_time"]
+    if not current.get("published_at") and article.get("published_at"):
+        current["published_at"] = article["published_at"]
     if not current.get("seen_at") and article.get("seen_at"):
         current["seen_at"] = article["seen_at"]
+    if not current.get("observed_at") and article.get("observed_at"):
+        current["observed_at"] = article["observed_at"]
+    if not current.get("available_at") and article.get("available_at"):
+        current["available_at"] = article["available_at"]
     if current.get("tone") is None and article.get("tone") is not None:
         current["tone"] = article["tone"]
     current["publisher_count"] = len(current["publisher_domains"])
@@ -310,6 +369,7 @@ def fetch_company_news(
     )[:bounded_limit]
     for article in articles:
         article["publisher_count"] = len(article["publisher_domains"])
+        article["retrieved_at"] = retrieved_at
 
     statuses = [result["status"] for result in provider_results.values()]
     failed_count = statuses.count("unavailable")
