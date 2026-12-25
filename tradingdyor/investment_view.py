@@ -18,6 +18,7 @@ def build_investment_view(
     risks: list[str] | None = None,
     catalysts: list[str] | None = None,
     invalidation: list[str] | None = None,
+    contradictions: list[str] | None = None,
 ) -> dict[str, Any]:
     """Independent scenario-based investment assessment; never reads model scores or hit rates."""
     if not isinstance(ticker, str):
@@ -27,7 +28,8 @@ def build_investment_view(
         ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-" for ch in symbol
     ):
         raise ValueError("invalid ticker")
-    for label, values in (("risks", risks), ("catalysts", catalysts), ("invalidation", invalidation)):
+    for label, values in (("risks", risks), ("catalysts", catalysts),
+                          ("invalidation", invalidation), ("contradictions", contradictions)):
         if values is not None and (
             not isinstance(values, list) or not all(isinstance(x, str) and x.strip() for x in values)
         ):
@@ -98,9 +100,11 @@ def build_investment_view(
         reasons.append("Evidence coverage is below the minimum investment-assessment threshold.")
     if valid_valuation and len({urlparse(x).hostname.lower() for x in valuation_sources}) < 2:
         reasons.append("At least two independent valuation source domains are required.")
-    decision_context_complete = bool(risks and catalysts and invalidation)
-    if not decision_context_complete:
+    decision_context_complete = bool(risks and catalysts and invalidation) and not contradictions
+    if not (risks and catalysts and invalidation):
         reasons.append("Risks, catalysts and thesis-invalidation conditions must be documented.")
+    if contradictions:
+        reasons.append("Contradictory evidence is unresolved; the investment view is held pending review.")
 
     scenarios = {}
     if current_price is not None and fresh_price and valid_valuation:
@@ -142,6 +146,7 @@ def build_investment_view(
             "risks": risks or [],
             "catalysts": catalysts or [],
             "thesis_invalidation": invalidation or [],
+            "contradictions": contradictions or [],
             "reasons": reasons,
             "status": "assessed" if scenarios and evidence_coverage >= 0.65 and decision_context_complete and len(
                 {urlparse(x).hostname.lower().removeprefix("www.") for x in valuation_sources}

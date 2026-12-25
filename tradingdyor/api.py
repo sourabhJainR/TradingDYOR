@@ -783,6 +783,7 @@ def product_investment_assessment(payload: dict):
             risks=payload.get("risks"),
             catalysts=payload.get("catalysts"),
             invalidation=payload.get("invalidation"),
+            contradictions=payload.get("contradictions"),
         )
     except KeyError as exc:
         raise HTTPException(400, f"missing required field: {exc.args[0]}")
