@@ -7,7 +7,7 @@ TradingDYOR exposes two independent products:
 - Investment assessment (POST /product/investment-assessment) uses a current price, explicit evidence coverage, a sourced bear/base/bull valuation, assumptions and a user-selected horizon. It does not read strategy scores, model confidence, hit rates or backtest returns. Missing valuation sources, stale prices or insufficient evidence force HOLD / insufficient evidence.
 - Model performance (GET /product/performance) reports resolved episode count, directional accuracy, excess return, adverse movement, risk breaches and calibration. It never emits an investment recommendation.
 
-Scenario values are assumptions supplied with source URLs; TradingDYOR does not invent analyst consensus, earnings estimates or target prices. A URL is provenance, not proof that a source is correct. The caller remains responsible for validating the source and its assumptions.
+Scenario values are supplied with explicit assumptions and at least two distinct HTTPS source domains. An actionable BUY/SELL assessment also requires a price no older than seven days, evidence coverage of at least 65%, and documented risks, catalysts and thesis-invalidation conditions. Otherwise the result is HOLD / insufficient evidence. Scenario values are not generated from analyst consensus; TradingDYOR does not invent earnings estimates or target prices. A URL is provenance, not proof that a source is correct. The caller remains responsible for validating the source and its assumptions.
 
 ## Persistent workflows
 
@@ -24,7 +24,11 @@ Endpoints:
 
 ## Limits
 
-The current product store is single-process SQLite suitable for a single-user deployment volume. It is not a multi-tenant service or a distributed notification system. Alerts are evaluated when requested; scheduled delivery and multi-user identity/authorization are not included. Comparisons preserve the per-company evidence and do not create a composite ranking. Model performance is descriptive and is not evidence of investment suitability or future returns.
+The current product store is single-process SQLite suitable for a single-user deployment volume. It is not a multi-tenant service or a distributed notification system. Watchlists, saved screeners and alerts are included in each autonomous cycle; alert triggers are emitted in the report, not sent as email/SMS/push notifications. Comparisons preserve the per-company evidence and do not create a composite ranking. Model performance is descriptive and is not evidence of investment suitability or future returns.
+
+News provenance includes a SHA-256 digest of the headline text, not the full publisher article body, because the adapter does not fetch full article content. Sentiment disagreement is calculated across publisher-level GDELT tone aggregates; thin samples remain unscored. Source outcome statistics are historical associations with observed returns, not causal source-reliability claims.
+
+Outcome calibration is segmented by strategy, source, capability, market, sector, native-currency market-cap bucket and evaluation horizon. Segments with small samples remain low-confidence. These metrics do not alter the independent scenario-based investment assessment.
 
 
 ## Autonomous deployment and durable state
