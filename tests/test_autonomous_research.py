@@ -55,3 +55,12 @@ def test_missing_brief_status_is_unavailable_not_success():
                         screen_fn=screen, brief_fn=lambda *_a, **_k: {})
     assert result["briefs"][0]["status"] == "unavailable"
     assert result["status"] == "partial"
+
+
+def test_provider_failures_in_excluded_rows_make_market_partial():
+    def screen(_market, **_kwargs):
+        return {"status": "available", "candidate_count": 1, "next_offset": 1,
+                "included": [], "excluded": [{"ticker": "AAA", "status": "timeout"}]}
+    result = run_market("US", max_candidates=1, screen_fn=screen)
+    assert result["status"] == "partial"
+    assert result["universe"]["failed_candidate_count"] == 1

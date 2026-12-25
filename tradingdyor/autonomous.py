@@ -41,6 +41,7 @@ def run_market(
     offset = 0
     candidates: list[dict[str, Any]] = []
     exclusions = 0
+    failed_candidate_count = 0
     page_statuses: list[str] = []
     universe_sources: list[str] = []
     universe_fetched_at = None
@@ -60,7 +61,12 @@ def run_market(
         candidate_count = max(candidate_count, int(page.get("candidate_count") or 0))
         universe_fetched_at = page.get("universe_fetched_at") or universe_fetched_at
         universe_sources = list(dict.fromkeys(universe_sources + list(page.get("universe_sources") or [])))
-        exclusions += len(page.get("excluded") or [])
+        excluded_rows = page.get("excluded") or []
+        exclusions += len(excluded_rows)
+        failed_candidate_count += sum(
+            row.get("status") in {"unavailable", "timeout", "not_started"}
+            for row in excluded_rows if isinstance(row, dict)
+        )
         candidates.extend(
             row for row in page.get("included", [])
             if isinstance(row, dict) and isinstance(row.get("ticker"), str)
@@ -95,7 +101,7 @@ def run_market(
 
     failed_pages = any(status != "available" for status in page_statuses)
     failed_briefs = any(row.get("status") != "complete" for row in briefs)
-    status = "partial" if errors or failed_pages or failed_briefs else "available"
+    status = "partial" if errors or failed_pages or failed_briefs or failed_candidate_count else "available"
     if not page_statuses or (not candidates and page_statuses[-1] == "unavailable"):
         status = "unavailable"
 
@@ -107,6 +113,7 @@ def run_market(
             "scanned_count": min(offset, max_candidates),
             "included_count": len(candidates),
             "excluded_count": exclusions,
+            "failed_candidate_count": failed_candidate_count,
             "fetched_at": universe_fetched_at,
             "source_urls": universe_sources,
             "page_statuses": page_statuses,
