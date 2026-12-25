@@ -90,3 +90,14 @@ def test_unresolved_valuation_contradictions_force_hold():
         contradictions=["Management guidance conflicts with filed revenue trend"])
     assert result["investment_assessment"]["action"] == "HOLD"
     assert result["investment_assessment"]["status"] == "insufficient_evidence"
+
+
+def test_saved_screener_accepts_extended_financial_filters(tmp_path):
+    store = ProductStore(tmp_path / "extended.sqlite")
+    saved = store.save_screener("Advanced", "US", {
+        "industry": "Semiconductors", "max_ps": 10, "max_ev_to_ebitda": 25,
+        "min_profit_margin": 0.2, "min_operating_margin": 0.15,
+        "min_free_cash_flow": 100,
+    })
+    assert saved["filters"]["industry"] == "Semiconductors"
+    assert store.get_screener("Advanced")["filters"]["max_ps"] == 10

@@ -204,6 +204,11 @@ def _filter_reasons(snapshot: Mapping[str, Any], filters: Mapping[str, Any]) -> 
     checks = (
         ("min_market_cap", "market_cap", lambda value, limit: value >= limit),
         ("max_pe", "pe", lambda value, limit: 0 < value <= limit),
+        ("max_ps", "ps", lambda value, limit: 0 < value <= limit),
+        ("max_ev_to_ebitda", "ev_to_ebitda", lambda value, limit: 0 < value <= limit),
+        ("min_profit_margin", "profit_margin", lambda value, limit: value >= limit),
+        ("min_operating_margin", "operating_margin", lambda value, limit: value >= limit),
+        ("min_free_cash_flow", "free_cash_flow", lambda value, limit: value >= limit),
         ("min_revenue_growth", "revenue_growth", lambda value, limit: value >= limit),
         ("min_earnings_growth", "earnings_growth", lambda value, limit: value >= limit),
         ("min_roe", "roe", lambda value, limit: value >= limit),
@@ -230,6 +235,13 @@ def _filter_reasons(snapshot: Mapping[str, Any], filters: Mapping[str, Any]) -> 
                 missing.append(metric)
             elif not predicate(numeric_value, float(limit)):
                 reasons.append(filter_name)
+    industry = filters.get("industry")
+    if industry:
+        value = snapshot.get("industry")
+        if not value:
+            missing.append("industry")
+        elif str(industry).casefold() not in str(value).casefold():
+            reasons.append("industry")
     sector = filters.get("sector")
     if sector:
         value = snapshot.get("sector")
@@ -269,7 +281,8 @@ def screen_universe(
         "sector", "min_market_cap", "max_pe", "min_revenue_growth",
         "min_earnings_growth", "min_roe", "max_debt_to_equity",
         "min_momentum_12m", "max_volatility_90d", "min_dividend_yield",
-        "min_average_volume",
+        "min_average_volume", "industry", "max_ps", "max_ev_to_ebitda",
+        "min_profit_margin", "min_operating_margin", "min_free_cash_flow",
     }
     unknown_filters = set(selected_filters) - allowed_filters
     if unknown_filters:
@@ -283,12 +296,14 @@ def screen_universe(
             raise ValueError(f"{name} must be numeric")
         if not math.isfinite(numeric):
             raise ValueError(f"{name} must be finite")
-        if name == "max_pe" and numeric <= 0:
-            raise ValueError("max_pe must be greater than zero")
+        if name in {"max_pe", "max_ps", "max_ev_to_ebitda"} and numeric <= 0:
+            raise ValueError(f"{name} must be greater than zero")
         if name in {"min_market_cap", "max_debt_to_equity", "max_volatility_90d", "min_dividend_yield", "min_average_volume"} and numeric < 0:
             raise ValueError(f"{name} must be non-negative")
-    if selected_filters.get("sector") is not None and len(str(selected_filters["sector"])) > 80:
-        raise ValueError("sector filter must be at most 80 characters")
+    for text_filter in ("sector", "industry"):
+        if selected_filters.get(text_filter) is not None:
+            if not isinstance(selected_filters[text_filter], str) or len(selected_filters[text_filter]) > 80:
+                raise ValueError(f"{text_filter} filter must be a string of at most 80 characters")
     started = time.monotonic()
     provider = universe_provider or UniverseProvider(
         os.environ.get("TRADINGDYOR_UNIVERSE_CACHE", ".tradingdyor/universes"),
@@ -348,6 +363,17 @@ def screen_universe(
                 "as_of": snapshot.get("price_as_of"),
                 "retrieved_at": snapshot.get("retrieved_at"),
                 "currency": snapshot.get("currency"),
+                "metric_provenance": {
+                    key: {
+                        "provider": "Yahoo Finance via yfinance",
+                        "retrieved_at": snapshot.get("retrieved_at"),
+                        "as_of": snapshot.get("price_as_of") if key in {"price", "momentum_12m", "volatility_90d"} else None,
+                        "currency": snapshot.get("currency") if key in {"price", "market_cap", "free_cash_flow"} else None,
+                        "unit": ("currency_per_share" if key == "price" else "currency" if key in {"market_cap", "free_cash_flow"} else "shares_per_day" if key == "average_volume" else "multiple" if key in {"pe", "ps", "ev_to_ebitda", "debt_to_equity"} else "annualized_decimal_volatility" if key == "volatility_90d" else "decimal_return_or_margin"),
+                    }
+                    for key in ("price", "market_cap", "average_volume", "dividend_yield", "pe", "ps", "ev_to_ebitda", "revenue_growth", "earnings_growth", "roe", "profit_margin", "operating_margin", "debt_to_equity", "free_cash_flow", "momentum_12m", "volatility_90d")
+                    if snapshot.get(key) is not None
+                },
             }
             if reasons or missing:
                 excluded.append({**candidate, "exclusion_reasons": reasons + [f"missing:{x}" for x in missing]})

@@ -126,7 +126,8 @@ class ProductStore:
             raise ValueError("market must be US or INDIA")
         if not isinstance(filters, dict):
             raise ValueError("filters must be an object")
-        allowed = {"sector", "min_market_cap", "max_pe", "min_revenue_growth",
+        allowed = {"sector", "industry", "min_market_cap", "max_pe", "max_ps", "max_ev_to_ebitda",
+                   "min_profit_margin", "min_operating_margin", "min_free_cash_flow", "min_revenue_growth",
                    "min_earnings_growth", "min_roe", "max_debt_to_equity",
                    "min_momentum_12m", "max_volatility_90d", "min_dividend_yield",
                    "min_average_volume"}

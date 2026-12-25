@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from .models import Decision, SecuritySnapshot
 from .strategies import ensemble
 from .regime_intelligence import RegimeState, regime_multiplier
@@ -24,7 +26,11 @@ def decide(s: SecuritySnapshot, evidence_coverage: float | None = None, provenan
         # News tone is contextual evidence only. It can lower confidence when
         # it conflicts with fundamentals, but it never changes the directional score.
         confidence = max(0.0, confidence - 0.05 * news_confidence)
-    if coverage < 0.40:
+    high_conflict = any(x.get("status") == "contested" for x in (provenance or {}).get("reconciled", []))
+    price_time = s.price_as_of
+    price_age_days = ((datetime.now(timezone.utc) - (price_time.replace(tzinfo=timezone.utc) if price_time and price_time.tzinfo is None else price_time.astimezone(timezone.utc))).total_seconds() / 86400.0) if price_time else None
+    stale_price = s.price is None or price_age_days is None or price_age_days > 7.0 or price_age_days < -0.02
+    if coverage < 0.40 or high_conflict or stale_price:
         action="HOLD"
     elif score >= 0.25:
         action="BUY"
@@ -45,6 +51,10 @@ def decide(s: SecuritySnapshot, evidence_coverage: float | None = None, provenan
         reasons.append("event forecast data unavailable; no event adjustment applied")
     if contested:
         reasons.append(f"{contested} claim conflict(s) require review")
+    if high_conflict:
+        reasons.append("Unresolved same-tier source conflict forces HOLD until independently reconciled")
+    if stale_price:
+        reasons.append("Missing or stale price timestamp forces HOLD; refresh current market data before reassessment")
     if news_status == "scored" and news_score is not None:
         reasons.append(
             f"news tone: {news_score:+.2f} across {s.news_sample_count} articles/"
@@ -58,7 +68,9 @@ def decide(s: SecuritySnapshot, evidence_coverage: float | None = None, provenan
             f"{s.news_publisher_count} publishers); no sentiment adjustment"
         )
     direction = "upside" if action == "BUY" else "downside" if action == "SELL" else "limited directional edge"
-    thesis=f"{action} thesis: the research signals imply {direction} with ensemble score {score:+.2f} and confidence {confidence:.2f}."
+    thesis=(f"HOLD thesis: unresolved same-tier source conflict prevents a directional assessment." if high_conflict
+            else "HOLD thesis: current price is missing or stale, so a directional assessment is not supported." if stale_price
+            else f"{action} thesis: the research signals imply {direction} with ensemble score {score:+.2f} and confidence {confidence:.2f}.")
     return Decision(
         ticker=s.ticker, action=action, score=score, confidence=confidence,
         evidence_coverage=coverage, strategy_agreement=agreement,

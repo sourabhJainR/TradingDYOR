@@ -242,6 +242,8 @@ def test_event_api_reports_corrupt_history_and_refuses_overwrite(monkeypatch, tm
 
 def test_one_page_brief_passes_requested_news_window_to_graph_collector(monkeypatch, tmp_path):
     monkeypatch.setenv("TRADINGDYOR_PIT_DB", str(tmp_path / "timespan.sqlite"))
+    monkeypatch.setenv("TRADINGDYOR_RESEARCH_MANIFEST_DB", str(tmp_path / "manifest.sqlite"))
+    monkeypatch.setenv("TRADINGDYOR_SOURCE_RELIABILITY_DB", str(tmp_path / "reliability.sqlite"))
     seen = {}
 
     def fake_news(ticker, *, timespan, market):
@@ -261,10 +263,11 @@ def test_one_page_brief_passes_requested_news_window_to_graph_collector(monkeypa
                 "status": "empty", "news": news_result,
             }}}},
             decision=None, evidence_yield=0.0, duration_ms=1.0, contradictions=[],
+            provenance={"reconciled": []}, provider_metrics=(),
         )
 
     monkeypatch.setattr("tradingdyor.api.ResearchOrchestrator",
-                        lambda _fabric: SimpleNamespace(run=fake_run))
+                        lambda _fabric, **_kwargs: SimpleNamespace(run=fake_run))
     response = TestClient(app).get("/research/brief/ABC?timespan=30d")
     assert response.status_code == 200
     assert seen == {"ticker": "ABC", "timespan": "30d", "market": "US"}

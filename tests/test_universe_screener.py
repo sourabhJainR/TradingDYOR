@@ -163,3 +163,31 @@ def test_screener_rejects_exchange_outside_market():
     import pytest
     with pytest.raises(ValueError, match="unsupported exchange"):
         screen_universe("INDIA", exchange="NASDAQ", universe_provider=object())
+
+
+def test_screener_supports_industry_profitability_and_valuation_filters():
+    class FakeUniverse:
+        def load(self, market):
+            return {"status": "available", "cache_status": "fresh",
+                    "fetched_at": "2026-12-25T00:00:00+00:00",
+                    "source_urls": ["https://exchange.example/list"],
+                    "symbols": [{"ticker": "AAA", "name": "Alpha", "exchange": "NASDAQ"}]}
+
+    def snapshot(_ticker):
+        return {
+            "industry": "Semiconductors", "sector": "Technology",
+            "ps": 8.0, "ev_to_ebitda": 20.0, "profit_margin": 0.25,
+            "operating_margin": 0.30, "free_cash_flow": 100.0,
+            "currency": "USD", "price_as_of": "2026-12-24T00:00:00Z",
+            "retrieved_at": "2026-12-25T00:00:00Z",
+        }
+
+    result = screen_universe(
+        "US", limit=1, universe_provider=FakeUniverse(), snapshot_provider=snapshot,
+        filters={"industry": "semi", "max_ps": 10, "max_ev_to_ebitda": 25,
+                 "min_profit_margin": 0.2, "min_operating_margin": 0.2,
+                 "min_free_cash_flow": 50},
+    )
+    assert result["included"][0]["ticker"] == "AAA"
+    assert result["included"][0]["snapshot"]["industry"] == "Semiconductors"
+    assert result["included"][0]["metric_provenance"]["price"]["as_of"] == "2026-12-24T00:00:00Z"
