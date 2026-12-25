@@ -42,7 +42,7 @@ Fixtures are synthetic and deterministic. No live market data, provider API, bro
 
 ## Cross-platform shared-host acceptance
 
-The workflow also runs the shared compiled-source versus native HTTP host parity test and the platform-independent desktop close-lifecycle unit tests on Ubuntu, Windows and macOS:
+The workflow also runs the shared compiled-source versus native HTTP host parity test and the desktop library unit-test target on Ubuntu, Windows and macOS. On the pinned Ardisa revision, this target does not contain the platform-independent `CloseLifecycle` helper:
 
 ```bash
 cargo test -p ardisa-core --test application_host_parity
@@ -51,6 +51,6 @@ cargo test -p ardisa-desktop --lib
 
 Each runner verifies the immutable Ardisa candidate SHA and uploads a seven-day manifest containing the platform, TradingDYOR checkout/PR SHA, Ardisa expected/observed SHA and both exact commands. Fixtures remain synthetic.
 
-This matrix validates shared application dispatch, the loopback HTTP host and the platform-independent desktop close-state helper across operating systems. It does **not** claim native desktop renderer lifecycle coverage on Windows or macOS: the actual `MinifbDesktopHost` window integration test remains Linux-only under Xvfb. Native accessibility and physical UI input parity are also not claimed.
+This matrix validates shared application dispatch, the loopback HTTP host, and the desktop library unit tests on each runner. It does **not** establish a platform-independent close-state state machine or native desktop renderer lifecycle coverage on Windows or macOS. The actual `MinifbDesktopHost` window integration test remains Linux-only under Xvfb. Native accessibility and physical UI input parity are also not claimed.
 
 The desktop state-boundary change in Ardisa #418 rejects text updates for inactive/non-text-input nodes and enabled-state updates for inactive nodes, prunes stale entries on tree replacement, and clears focus when its input disappears. Its current tests cover deterministic pruning helpers. They do not yet inject a native presentation failure or prove transactional preservation of the previously presented tree; that remains an explicit acceptance gap, not a passed claim.
