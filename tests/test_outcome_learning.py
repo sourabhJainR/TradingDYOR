@@ -205,3 +205,35 @@ def test_calibration_exposes_horizon_quality(tmp_path):
     metrics = memory.calibration_stats()["horizons"]["30d"]
     assert metrics["observations"] == 1.0
     assert metrics["quality_signal"] == pytest.approx(0.07)
+
+
+
+def test_calibration_segments_by_market_sector_and_market_cap(tmp_path):
+    from tradingdyor.outcome_learning import Outcome
+    memory = OutcomeMemory(tmp_path / "outcomes.json")
+    episode = DecisionEpisode(
+        id="segment", ticker="MSFT", decision_at="2026-09-01T00:00:00+00:00",
+        action="BUY", entry_price=100, thesis="growth", score=0.5, confidence=0.8,
+        horizon_days=30, strategy_scores={"quality": 0.7}, sources=("SEC",),
+        capabilities=("fundamentals",), verification_depth=1.0,
+        market="US", sector="Technology", market_cap_bucket="mega",
+    )
+    memory.record_decision(episode)
+    memory.record_outcome(Outcome(
+        episode_id="segment", ticker="MSFT", evaluated_at="2026-10-01T00:00:00+00:00",
+        horizon_days=30, realized_return=0.1, max_favorable_return=0.12,
+        max_adverse_return=-0.02, benchmark_return=0.03, excess_return=0.07,
+        directional_hit=True, thesis_hit=True, risk_breached=False,
+        attribution={}, recalibration={},
+    ))
+    stats = memory.calibration_stats()
+    assert stats["market"]["US"]["observations"] == 1.0
+    assert stats["sector"]["Technology"]["observations"] == 1.0
+    assert stats["market_cap_bucket"]["mega"]["observations"] == 1.0
+
+
+def test_market_cap_buckets_respect_native_currency():
+    from tradingdyor.outcome_learning import classify_market_cap_bucket
+    assert classify_market_cap_bucket(1_000_000_000, "USD") == "small"
+    assert classify_market_cap_bucket(10_000_000_000, "INR") == "small"
+    assert classify_market_cap_bucket(10_000_000_000, None) == "unknown"

@@ -12,7 +12,7 @@ from .decision import decide
 from .decision_fabric import DecisionFabric
 from .experience import Experience
 from .models import SecuritySnapshot
-from .outcome_learning import DecisionEpisode, OutcomeMemory, stable_episode_id
+from .outcome_learning import DecisionEpisode, OutcomeMemory, stable_episode_id, classify_market_cap_bucket
 from .research_graph import ResearchGraph
 
 Collector = Callable[[str], dict]
@@ -307,7 +307,12 @@ class ResearchOrchestrator:
                         action=decision_model.action,entry_price=float(snapshot.price),thesis=decision_model.thesis,
                         score=decision_model.score,confidence=decision_model.confidence,horizon_days=30,
                         strategy_scores=decision_model.strategy_scores,sources=sources,capabilities=capabilities,
-                        verification_depth=float(plan["fabric"]["verification_depth"])))
+                        verification_depth=float(plan["fabric"]["verification_depth"]),
+                        market="INDIA" if ticker.upper().endswith((".NS", ".BO")) else "US",
+                        sector=str(snapshot.sector or "unknown"),
+                        market_cap_bucket=classify_market_cap_bucket(
+                            snapshot.market_cap, snapshot.currency
+                        )))
             except Exception as exc:
                 decision={"status":"unavailable","reason":f"decision_synthesis_failed: {exc}"}
         duration_ms=(perf_counter()-started)*1000
