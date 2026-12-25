@@ -32,10 +32,11 @@ def build_investment_view(
             not isinstance(values, list) or not all(isinstance(x, str) and x.strip() for x in values)
         ):
             raise ValueError(f"{label} must be a list of non-empty strings")
-    if not 1 <= horizon_months <= 60:
-        raise ValueError("horizon_months must be between 1 and 60")
-    if not 0 <= evidence_coverage <= 1:
-        raise ValueError("evidence_coverage must be between 0 and 1")
+    if isinstance(horizon_months, bool) or not isinstance(horizon_months, int) or not 1 <= horizon_months <= 60:
+        raise ValueError("horizon_months must be an integer between 1 and 60")
+    if (isinstance(evidence_coverage, bool) or not isinstance(evidence_coverage, (int, float))
+            or not math.isfinite(float(evidence_coverage)) or not 0 <= evidence_coverage <= 1):
+        raise ValueError("evidence_coverage must be a finite number between 0 and 1")
     if current_price is not None and (
         isinstance(current_price, bool) or not isinstance(current_price, (int, float))
         or not math.isfinite(float(current_price)) or current_price <= 0
@@ -44,6 +45,8 @@ def build_investment_view(
     now = datetime.now(timezone.utc)
     price_time = None
     if price_as_of:
+        if not isinstance(price_as_of, str):
+            raise ValueError("price_as_of must be an ISO-8601 timestamp with timezone")
         try:
             price_time = datetime.fromisoformat(price_as_of.replace("Z", "+00:00"))
             if price_time.tzinfo is None:

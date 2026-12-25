@@ -109,10 +109,25 @@ def _sentiment(articles: list[dict[str, Any]]) -> dict[str, Any]:
             "sample_count": len(observations),
             "publisher_count": len(publishers),
             "dispersion": None,
+            "publisher_tone_range": None,
+            "publisher_disagreement": "unscored",
             "confidence": 0.0,
             "reason": "insufficient independent articles or publisher diversity",
         }
     tones = [tone for tone, _ in observations]
+    publisher_tones: dict[str, list[float]] = {}
+    for tone, domains in observations:
+        for domain in domains:
+            if domain:
+                publisher_tones.setdefault(domain, []).append(tone)
+    publisher_means = [mean(values) for values in publisher_tones.values()]
+    publisher_tone_range = max(publisher_means) - min(publisher_means) if len(publisher_means) > 1 else None
+    publisher_disagreement = (
+        "high" if publisher_tone_range is not None and publisher_tone_range >= 10
+        else "moderate" if publisher_tone_range is not None and publisher_tone_range >= 5
+        else "low" if publisher_tone_range is not None
+        else "unscored"
+    )
     dispersion = pstdev(tones) if len(tones) > 1 else 0.0
     confidence = min(1.0, len(tones) / 15.0) * min(1.0, len(publishers) / 5.0)
     confidence *= max(0.0, 1.0 - min(1.0, dispersion / 40.0) * 0.5)
@@ -123,6 +138,8 @@ def _sentiment(articles: list[dict[str, Any]]) -> dict[str, Any]:
         "sample_count": len(tones),
         "publisher_count": len(publishers),
         "dispersion": round(dispersion, 3),
+        "publisher_tone_range": round(publisher_tone_range, 3) if publisher_tone_range is not None else None,
+        "publisher_disagreement": publisher_disagreement,
         "confidence": round(confidence, 3),
         "reason": None,
     }
@@ -178,6 +195,7 @@ def _story(
         "available_at": published_at or seen_at,
         "retrieved_at": None,
         "content_hash": content_hash,
+        "content_hash_scope": "headline_only",
         "extraction_version": "news-v2",
         "event_type": event_type,
         "severity": severity,

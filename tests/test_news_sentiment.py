@@ -231,3 +231,17 @@ def test_news_articles_expose_independent_provenance_and_event_context():
     assert article["event_id"]
     assert article["severity"] == "high"
     assert "legal_liabilities" in article["affected_metrics"]
+
+
+
+def test_sentiment_exposes_publisher_disagreement_without_overstating_confidence():
+    session = _Session({"articles": [
+        {"title": f"Acme result {i}", "url": f"https://p{i % 3}.example/{i}",
+         "domain": f"p{i % 3}.example", "seendate": f"20261030T12{i:02d}00Z",
+         "tone": 15.0 if i % 3 == 0 else -5.0 if i % 3 == 1 else 0.0}
+        for i in range(9)
+    ]})
+    sentiment = fetch_company_news("ACME", session=session, include_google_news=False)["sentiment"]
+    assert sentiment["status"] == "scored"
+    assert sentiment["publisher_disagreement"] == "high"
+    assert sentiment["publisher_tone_range"] >= 10

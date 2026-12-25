@@ -70,7 +70,9 @@ class ProductStore:
             raise ValueError("tickers must be a non-empty list")
         result = []
         for item in values:
-            symbol = str(item).strip().upper()
+            if not isinstance(item, str):
+                raise ValueError("each ticker must be a string")
+            symbol = item.strip().upper()
             if not symbol or len(symbol) > 15 or not symbol[0].isalnum() or any(
                 ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-" for ch in symbol
             ):
@@ -88,7 +90,9 @@ class ProductStore:
                  "created_at": r["created_at"], "updated_at": r["updated_at"]} for r in rows]
 
     def save_watchlist(self, name: str, tickers: Any) -> dict[str, Any]:
-        name = str(name).strip()
+        if not isinstance(name, str):
+            raise ValueError("watchlist name must be a string")
+        name = name.strip()
         if not name or len(name) > 80:
             raise ValueError("watchlist name must contain 1 to 80 characters")
         symbols = self._tickers(tickers)
@@ -112,8 +116,10 @@ class ProductStore:
                  "created_at": r["created_at"], "updated_at": r["updated_at"]} for r in rows]
 
     def save_screener(self, name: str, market: str, filters: Any) -> dict[str, Any]:
-        name = str(name).strip()
-        market = str(market).strip().upper()
+        if not isinstance(name, str) or not isinstance(market, str):
+            raise ValueError("screener name and market must be strings")
+        name = name.strip()
+        market = market.strip().upper()
         if not name or len(name) > 80:
             raise ValueError("screener name must contain 1 to 80 characters")
         if market not in {"US", "INDIA"}:
@@ -128,8 +134,12 @@ class ProductStore:
         if unknown:
             raise ValueError(f"unsupported screener filters: {', '.join(sorted(unknown))}")
         for key, value in filters.items():
-            if key != "sector" and (isinstance(value, bool) or not isinstance(value, (int, float))):
-                raise ValueError(f"{key} must be numeric")
+            if key == "sector":
+                if not isinstance(value, str):
+                    raise ValueError("sector must be a string")
+            elif (isinstance(value, bool) or not isinstance(value, (int, float))
+                  or not math.isfinite(float(value))):
+                raise ValueError(f"{key} must be a finite number")
         now = _now()
         with self._connection() as con:
             con.execute("""INSERT INTO screeners VALUES(?,?,?,?,?)
@@ -157,13 +167,15 @@ class ProductStore:
         allowed_metrics = {"price", "market_cap", "pe", "revenue_growth", "earnings_growth",
                            "roe", "debt_to_equity", "momentum_12m", "volatility_90d",
                            "dividend_yield", "evidence_coverage"}
-        if metric not in allowed_metrics:
+        if not isinstance(metric, str) or metric not in allowed_metrics:
             raise ValueError("unsupported alert metric")
-        if operator not in {"gt", "gte", "lt", "lte", "eq"}:
+        if not isinstance(operator, str) or operator not in {"gt", "gte", "lt", "lte", "eq"}:
             raise ValueError("operator must be gt, gte, lt, lte or eq")
         if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(float(threshold)):
             raise ValueError("threshold must be a finite number")
-        label = str(name).strip()
+        if not isinstance(name, str):
+            raise ValueError("alert name must be a string")
+        label = name.strip()
         if not label or len(label) > 80:
             raise ValueError("alert name must contain 1 to 80 characters")
         with self._connection() as con:
@@ -217,7 +229,11 @@ class ProductStore:
 
     def save_snapshot(self, ticker: str, payload: dict[str, Any]) -> dict[str, Any]:
         symbol = self._tickers([ticker])[0]
-        as_of = payload.get("as_of") or payload.get("company", {}).get("as_of") or _now()
+        if not isinstance(payload, dict):
+            raise ValueError("snapshot payload must be an object")
+        company = payload.get("company")
+        company_as_of = company.get("as_of") if isinstance(company, dict) else None
+        as_of = payload.get("as_of") or company_as_of or _now()
         if not isinstance(as_of, str):
             as_of = as_of.isoformat()
         with self._connection() as con:
