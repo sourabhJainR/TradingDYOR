@@ -1,0 +1,47 @@
+from tradingdyor.autonomous import run_cycle, run_market
+
+
+def test_autonomous_cycle_paginates_and_creates_market_briefs():
+    calls = []
+    def screen(market, **kwargs):
+        calls.append((market, kwargs["offset"], kwargs["limit"]))
+        rows = [{"ticker": "AAA", "name": "Alpha", "exchange": "NASDAQ",
+                 "snapshot": {"market_cap": 10, "currency": "USD", "price_as_of": "2026-12-24T00:00:00Z"}}]
+        if kwargs["offset"]:
+            rows = [{"ticker": "BBB", "name": "Beta", "exchange": "NYSE",
+                     "snapshot": {"market_cap": 20, "currency": "USD"}}]
+        return {"status": "available", "candidate_count": 24, "next_offset": kwargs["offset"] + kwargs["limit"],
+                "included": rows, "excluded": [], "universe_sources": ["https://exchange.example/list"]}
+    brief_calls = []
+    def brief(ticker, **kwargs):
+        brief_calls.append(ticker)
+        return {"research": {"status": "complete"}, "recommendation": {"action": "HOLD"}}
+
+    result = run_cycle(["US"], max_candidates=24, brief_limit=2, screen_fn=screen, brief_fn=brief)
+    market = result["markets"][0]
+    assert result["status"] == "available"
+    assert calls == [("US", 0, 12), ("US", 12, 12)]
+    assert [row["ticker"] for row in market["shortlist"]] == ["BBB", "AAA"]
+    assert brief_calls == ["BBB", "AAA"]
+    assert result["safety"]["automated_trading"] is False
+
+
+def test_partial_provider_failure_is_reported_without_false_success():
+    def screen(_market, **_kwargs):
+        return {"status": "partial", "candidate_count": 1, "next_offset": 1,
+                "included": [{"ticker": "AAA", "snapshot": {}}], "excluded": []}
+    def brief(_ticker, **_kwargs):
+        raise TimeoutError()
+
+    result = run_market("US", max_candidates=1, brief_limit=1, screen_fn=screen, brief_fn=brief)
+    assert result["status"] == "partial"
+    assert result["briefs"][0]["status"] == "unavailable"
+    assert result["errors"] == [{"stage": "brief", "ticker": "AAA", "error_type": "TimeoutError"}]
+
+
+def test_autonomous_cycle_fails_closed_when_all_markets_unavailable():
+    def screen(_market, **_kwargs):
+        return {"status": "unavailable", "candidate_count": 0, "included": [], "excluded": []}
+    result = run_cycle(["US", "INDIA"], screen_fn=screen, brief_fn=lambda *_a, **_k: {})
+    assert result["status"] == "unavailable"
+    assert all(row["status"] == "unavailable" for row in result["markets"])
