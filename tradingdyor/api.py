@@ -278,7 +278,7 @@ def research_brief(ticker: str, timespan: str = "7d"):
     brief_collectors = dict(COLLECTORS)
     brief_collectors["news"] = lambda value: COLLECTORS["news"](value, timespan=timespan)
     try:
-        run = ResearchOrchestrator(fabric).run(symbol, brief_collectors)
+        run = ResearchOrchestrator(fabric, outcome_memory=outcomes).run(symbol, brief_collectors)
     except Exception as exc:
         raise HTTPException(502, f"research graph unavailable: {type(exc).__name__}")
     nodes = run.graph.get("nodes", {}) if isinstance(run.graph, dict) else {}
@@ -651,7 +651,7 @@ def research_graph_plan(ticker: str):
 
 @app.get("/research/run/{ticker}")
 def research_run(ticker: str):
-    run = ResearchOrchestrator(fabric).run(ticker.upper(), COLLECTORS)
+    run = ResearchOrchestrator(fabric, outcome_memory=outcomes).run(ticker.upper(), COLLECTORS)
     return run.__dict__
 
 

@@ -64,3 +64,10 @@ def test_provider_failures_in_excluded_rows_make_market_partial():
     result = run_market("US", max_candidates=1, screen_fn=screen)
     assert result["status"] == "partial"
     assert result["universe"]["failed_candidate_count"] == 1
+
+
+def test_report_explicitly_separates_investment_assessment_from_model_performance():
+    from tradingdyor.investment_view import summarize_model_performance
+    metrics = summarize_model_performance([])
+    assert metrics["investment_recommendation"] is None
+    assert metrics["status"] == "insufficient_sample"

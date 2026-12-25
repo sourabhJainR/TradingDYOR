@@ -37,6 +37,7 @@ jobs:
         env:
           GITHUB_SHA: ${{ github.sha }}
           TRADINGDYOR_PIT_DB: .tradingdyor/point_in_time.sqlite
+          TRADINGDYOR_PRODUCT_DB: .tradingdyor/product.sqlite
         run: |
           python scripts/autonomous_research.py \
             --markets US,INDIA \
@@ -51,5 +52,8 @@ jobs:
           path: |
             artifacts/autonomous-research.json
             .tradingdyor/point_in_time.sqlite
+            .tradingdyor/product.sqlite
+            .tradingdyor/outcomes.json
+            .tradingdyor/policy.json
           if-no-files-found: warn
           retention-days: 30

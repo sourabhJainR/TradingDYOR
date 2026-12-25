@@ -8,6 +8,8 @@ import sys
 from typing import Any
 
 from tradingdyor.autonomous import run_cycle
+from tradingdyor.api import outcomes, policy
+from tradingdyor.outcome_learning import evaluate_episode
 
 
 def _json_default(value: Any) -> Any:
@@ -28,6 +30,28 @@ def main(argv: list[str] | None = None) -> int:
 
     markets = [item.strip().upper() for item in args.markets.split(",") if item.strip()]
     report = run_cycle(markets, max_candidates=args.max_candidates, brief_limit=args.brief_limit)
+    evaluated, evaluation_errors = [], []
+    for episode in outcomes.pending()[:12]:
+        try:
+            outcome = evaluate_episode(episode)
+            outcomes.record_outcome(outcome)
+            policy.learn_outcome(outcome, episode)
+            evaluated.append(episode.id)
+        except Exception as exc:
+            evaluation_errors.append({"episode_id": episode.id, "error_type": type(exc).__name__})
+    if evaluated:
+        policy.save()
+    report["outcome_evaluation"] = {
+        "evaluated_count": len(evaluated),
+        "evaluated_episode_ids": evaluated,
+        "failed_count": len(evaluation_errors),
+        "failures": evaluation_errors,
+        "status": "partial" if evaluation_errors else "complete",
+    }
+    report["separation"] = {
+        "investment_assessment_is_separate": True,
+        "model_performance_is_not_an_investment_recommendation": True,
+    }
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2, sort_keys=True, default=_json_default) + "\n", encoding="utf-8")
