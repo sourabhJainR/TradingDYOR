@@ -8,6 +8,7 @@ from typing import Any
 from tradingdyor.autonomous import run_cycle
 from tradingdyor.api import outcomes, policy
 from tradingdyor.outcome_learning import evaluate_episode
+from tradingdyor.investment_view import summarize_model_performance
 
 
 def _json_default(value: Any) -> Any:
@@ -29,7 +30,8 @@ def main(argv: list[str] | None = None) -> int:
     markets = [item.strip().upper() for item in args.markets.split(",") if item.strip()]
     report = run_cycle(markets, max_candidates=args.max_candidates, brief_limit=args.brief_limit)
     evaluated, evaluation_errors = [], []
-    for episode in outcomes.pending()[:12]:
+    pending_before = outcomes.pending()
+    for episode in pending_before[:12]:
         try:
             outcome = evaluate_episode(episode)
             outcomes.record_outcome(outcome)
@@ -39,13 +41,21 @@ def main(argv: list[str] | None = None) -> int:
             evaluation_errors.append({"episode_id": episode.id, "error_type": type(exc).__name__})
     if evaluated:
         policy.save()
+    pending_remaining = len(outcomes.pending())
+    if (evaluation_errors or pending_remaining) and report["status"] == "available":
+        report["status"] = "partial"
     report["outcome_evaluation"] = {
+        "pending_before": len(pending_before),
+        "pending_remaining": pending_remaining,
         "evaluated_count": len(evaluated),
         "evaluated_episode_ids": evaluated,
         "failed_count": len(evaluation_errors),
         "failures": evaluation_errors,
         "status": "partial" if evaluation_errors else "complete",
     }
+    report["model_performance"] = summarize_model_performance(outcomes.outcomes)
+    report["calibration"] = outcomes.calibration_stats()
+    report["investment_assessment"] = None
     report["separation"] = {
         "investment_assessment_is_separate": True,
         "model_performance_is_not_an_investment_recommendation": True,
