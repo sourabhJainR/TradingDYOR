@@ -716,7 +716,8 @@ def research_backtest(
     symbol = ticker.strip().upper()
     if not symbol or len(symbol) > 15 or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-" for ch in symbol):
         raise HTTPException(400, "invalid ticker")
-    selected_benchmark = benchmark or ("^NSEI" if symbol.endswith((".NS", ".BO")) else "^GSPC")
+    default_benchmark = "^BSESN" if symbol.endswith(".BO") else "^NSEI" if symbol.endswith(".NS") else "^GSPC"
+    selected_benchmark = benchmark or default_benchmark
     if selected_benchmark and (len(selected_benchmark) > 20 or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789^.-" for ch in selected_benchmark)):
         raise HTTPException(400, "invalid benchmark symbol")
     try:
